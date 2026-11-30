@@ -320,6 +320,7 @@
     .album-note-add { border: 0; background: none; color: #bbb; padding: 0 6px; margin-left: 4px; font-size: 12px; cursor: pointer; }
     .album-note-add:hover { color: #666; }
     .cover-paste { border: 2px dashed #aaa; border-radius: 6px; padding: 10px 12px; min-height: 48px; font-size: 16px; line-height: 1.4; background: #fafafa; outline: none; word-break: break-all; }
+    @@media (pointer: coarse) { .lightbox-overlay input[type=text], .lightbox-overlay textarea, .lightbox-overlay select { font-size: 16px !important; } }
     .cover-paste:empty::before { content: attr(data-placeholder); color: #888; }
     .cover-paste:focus, .cover-paste.drag { border-color: #0d6efd; background: #f0f6ff; }
     .album-note .markdown-body { font-size: 14px; padding: 4px 12px 10px; background: transparent; word-break: break-word; }
