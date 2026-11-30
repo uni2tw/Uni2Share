@@ -29,6 +29,7 @@ namespace WhatSearch.WebAPIs
         IMainService mainService = Ioc.Get<IMainService>();
         IFavoriteService favoriteService = Ioc.Get<IFavoriteService>();
         IPlayStatService playStatService = Ioc.Get<IPlayStatService>();
+        IWatchedService watchedService = Ioc.Get<IWatchedService>();
         IActivityService activityService = Ioc.Get<IActivityService>();
         ILoudnessService loudnessService = Ioc.Get<ILoudnessService>();
         ITranscodeService transcodeService = Ioc.Get<ITranscodeService>();
@@ -1089,6 +1090,114 @@ namespace WhatSearch.WebAPIs
             return stats;
         }
 
+        // ----- 最近看過（影片／動畫）：每位會員一份，以作品為單位 -----
+        static readonly HashSet<string> WatchedVideoExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv" };
+
+        string SafeGetPath(string id)
+        {
+            try { return string.IsNullOrEmpty(id) ? null : fimgr.GetPath(id); } catch (Exception) { return null; }
+        }
+
+        /// <summary>回報看到哪裡（前端看超過 30 秒、或看完才呼叫）。只記登入會員</summary>
+        [HttpPost]
+        [Route("api/watched")]
+        public dynamic RecordWatched([FromBody] WatchedInputModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            string filePath = model == null ? null : SafeGetPath(model.id);
+            if (string.IsNullOrEmpty(filePath) || System.IO.File.Exists(filePath) == false || WatchedVideoExts.Contains(Path.GetExtension(filePath)) == false
+                || double.IsNaN(model.d) || double.IsNaN(model.t) || model.d <= 0 || model.d > 86400 * 2 || model.t < 0 || (model.ended == false && model.t < 30))
+            {
+                return BadRequest("參數錯誤");
+            }
+            DirectoryInfo dir = new FileInfo(filePath).Directory;
+            string key = model.id, work = Path.GetFileNameWithoutExtension(filePath);
+            if (dir != null && ratingService.IsRateable(dir.FullName))
+            {
+                // 動畫資料夾：同一部的各集合成一筆
+                key = fimgr.GetIdByFilePath(dir.FullName);
+                work = ratingService.Resolve(dir.Name).Plain;
+            }
+            bool done = model.ended || model.t / model.d >= 0.9;
+            watchedService.Record(User.Identity.Name, new WatchedEntry
+            {
+                Key = key,
+                FileId = fimgr.GetIdByFilePath(filePath),   // 統一成清單上用的 id 寫法（同一個檔案不論前端怎麼編碼都對得上）
+                Work = work,
+                Title = Path.GetFileName(filePath),
+                Seconds = model.ended ? 0 : (int)Math.Min(model.t, model.d),
+                Duration = (int)model.d,
+                Done = done ? 1 : 0
+            });
+            return new { ok = true };
+        }
+
+        /// <summary>目前會員的最近看過，最新的在前；missing 表示那支影片已經不存在</summary>
+        [HttpGet]
+        [Route("api/watched")]
+        public dynamic GetWatched()
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            var list = watchedService.Get(User.Identity.Name);
+            var items = new List<object>();
+            bool anyExists = false;
+            var rows = new List<(WatchedEntry e, string filePath, string folderId)>();
+            foreach (WatchedEntry e in list)
+            {
+                string filePath = SafeGetPath(e.FileId);
+                bool exists = string.IsNullOrEmpty(filePath) == false && System.IO.File.Exists(filePath);
+                anyExists |= exists;
+                string folderId = null;
+                if (exists)
+                {
+                    DirectoryInfo dir = new FileInfo(filePath).Directory;
+                    folderId = dir == null ? null : fimgr.GetIdByFilePath(dir.FullName);
+                }
+                rows.Add((e, filePath, folderId));
+            }
+            foreach (var r in rows)
+            {
+                // 全部都找不到時多半是分享磁碟沒連上，不標「已不存在」以免誤導
+                bool missing = anyExists && r.folderId == null;
+                items.Add(new
+                {
+                    key = r.e.Key,
+                    id = r.e.FileId,
+                    work = r.e.Work,
+                    title = r.e.Title,
+                    folderId = r.folderId,
+                    t = r.e.Seconds,
+                    d = r.e.Duration,
+                    w = r.e.Done,
+                    time = r.e.Time.ToString("yyyy-MM-ddTHH:mm:ss"),
+                    missing = missing
+                });
+            }
+            return new { items = items };
+        }
+
+        /// <summary>從最近看過移除一部作品</summary>
+        [HttpPost]
+        [Route("api/watched/remove")]
+        public dynamic RemoveWatched([FromBody] WatchedRemoveModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || string.IsNullOrEmpty(model.key))
+            {
+                return BadRequest("參數錯誤");
+            }
+            return new { removed = watchedService.Remove(User.Identity.Name, model.key) };
+        }
+
         /// <summary>記下登入會員最後瀏覽的資料夾（後台會員列表的「最近看過」用）；失敗不影響瀏覽</summary>
         void RecordFolderActivity(string folderId)
         {
@@ -1347,6 +1456,19 @@ namespace WhatSearch.WebAPIs
         {
             public string id { get; set; }
             public bool pin { get; set; }
+        }
+
+        public class WatchedInputModel
+        {
+            public string id { get; set; }
+            public double t { get; set; }
+            public double d { get; set; }
+            public bool ended { get; set; }
+        }
+
+        public class WatchedRemoveModel
+        {
+            public string key { get; set; }
         }
 
         public class PlayInputModel

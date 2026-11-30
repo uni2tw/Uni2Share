@@ -28,6 +28,7 @@ namespace WhatSearch.Core
             builder.RegisterType<MemberProvider>().As<IMemberProvider>().SingleInstance();
             builder.RegisterType<UserService>().As<IUserService>().SingleInstance();
             builder.RegisterType<FavoriteService>().As<IFavoriteService>().SingleInstance();
+            builder.RegisterType<WatchedService>().As<IWatchedService>().SingleInstance();
             builder.RegisterType<PlayStatService>().As<IPlayStatService>().SingleInstance();
             builder.RegisterType<ActivityService>().As<IActivityService>().SingleInstance();
             builder.RegisterType<PinService>().As<IPinService>().SingleInstance();

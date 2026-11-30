@@ -65,6 +65,16 @@ api.recordPlay = function(id, title, artist, album, duration) {
 api.playStats = function(days) {
     return axios.get('/api/plays/stats', { params: { days: days || 0 } });
 }
+// 最近看過（影片／動畫）
+api.recordWatched = function(id, t, d, ended) {
+    return axios.post('/api/watched', { id: id, t: t, d: d, ended: !!ended });
+}
+api.getWatched = function() {
+    return axios.get('/api/watched');
+}
+api.removeWatched = function(key) {
+    return axios.post('/api/watched/remove', { key: key });
+}
 // 清除自己最愛裡找不到的項目（資料夾已改名或刪除）
 api.pruneFavorites = function() {
     return axios.post('/api/favorites/prune', {});
