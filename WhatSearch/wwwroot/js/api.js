@@ -165,6 +165,15 @@ api.setRelated = function(id, keys) {
 }
 
 // 管理者一鍵修正：把動畫資料夾裡不符合播放標準的 MKV 全部排進轉檔
-api.convertFix = function(id) {
-    return axios.post('/api/convertfix', { id: id });
+api.convertFix = function(id, lang, keepOthers) {
+    let body = { id: id };
+    if (lang) {
+        body.lang = lang;
+        body.keepOthers = keepOthers !== false;
+    }
+    return axios.post('/api/convertfix', body);
+}
+// 修正前先看這個資料夾的 MKV 有哪些音軌語言
+api.convertFixAudio = function(id) {
+    return axios.get('/api/convertfix/audio', { params: { id: id } });
 }

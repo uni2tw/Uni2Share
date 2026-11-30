@@ -24,6 +24,12 @@ namespace WhatSearch.Services
         ConvertJob Enqueue(string fullPath, string by, out string error);
         /// <summary>這個動畫資料夾裡不符合最保守播放標準（影片 H.264 8-bit、音訊 AAC 或 MP3）的 MKV，以及各自要怎麼轉（Plan）</summary>
         List<ConvertFile> GetFixFiles(string folderPath);
+        /// <summary>這個動畫資料夾裡需要修正的 MKV 各有哪些音軌（語言、名稱、編碼），以及可以選的預設語言；NeedsChoice 表示有檔案同時有不同語言的音軌，值得讓管理者選</summary>
+        FolderAudioInfo GetFolderAudio(string folderPath);
+        /// <summary>同 Enqueue，但指定預設播放的音軌語言（choice 為 null 就維持原本的音軌順序）</summary>
+        ConvertJob Enqueue(string fullPath, string by, AudioChoice choice, out string error);
+        /// <summary>同 EnqueueFolder，但指定預設播放的音軌語言；沒有該語言音軌的檔案維持原本的音軌順序</summary>
+        List<ConvertJob> EnqueueFolder(string folderPath, string by, AudioChoice choice, out string error);
         /// <summary>把資料夾裡需要修正的 MKV 全部排進佇列；沒有排入任何檔案時回傳空清單並說明原因</summary>
         List<ConvertJob> EnqueueFolder(string folderPath, string by, out string error);
         /// <summary>佇列與最近完成的工作（新到舊）</summary>
@@ -99,6 +105,43 @@ namespace WhatSearch.Services
         public string State { get; set; }
     }
 
+    /// <summary>轉檔時指定的預設音軌：Lang 是正規化後的語言碼（jpn、eng…，見 VideoConvertService.NormLang）；KeepOthers 為 false 時其他音軌不保留</summary>
+    public class AudioChoice
+    {
+        public string Lang { get; set; }
+        public bool KeepOthers { get; set; } = true;
+    }
+
+    public class AudioTrackView
+    {
+        public string Lang { get; set; }
+        public string LangText { get; set; }
+        public string Name { get; set; }
+        public string Label { get; set; }
+        public bool IsDefault { get; set; }
+    }
+
+    public class AudioFileView
+    {
+        public string Name { get; set; }
+        public List<AudioTrackView> Tracks { get; set; } = new List<AudioTrackView>();
+    }
+
+    public class AudioLangOption
+    {
+        public string Lang { get; set; }
+        public string Text { get; set; }
+        /// <summary>有這個語言音軌的檔案數</summary>
+        public int Files { get; set; }
+    }
+
+    public class FolderAudioInfo
+    {
+        public List<AudioFileView> Files { get; set; } = new List<AudioFileView>();
+        public List<AudioLangOption> Languages { get; set; } = new List<AudioLangOption>();
+        public bool NeedsChoice { get; set; }
+    }
+
     public class ConvertFolder
     {
         public string Id { get; set; }
@@ -137,6 +180,7 @@ namespace WhatSearch.Services
 
         internal string FullPath;
         internal string FolderKey;
+        internal AudioChoice Audio;
         internal string CacheDir;
         internal string CacheKey;
         internal volatile bool CancelRequested;
@@ -390,6 +434,11 @@ namespace WhatSearch.Services
 
         public ConvertJob Enqueue(string fullPath, string by, out string error)
         {
+            return Enqueue(fullPath, by, null, out error);
+        }
+
+        public ConvertJob Enqueue(string fullPath, string by, AudioChoice choice, out string error)
+        {
             error = null;
             if (Enabled == false)
             {
@@ -436,7 +485,8 @@ namespace WhatSearch.Services
                     By = by,
                     QueuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     FullPath = fi.FullName,
-                    FolderKey = ratingService.Resolve(fi.Directory.Name).Key
+                    FolderKey = ratingService.Resolve(fi.Directory.Name).Key,
+                    Audio = choice == null || string.IsNullOrEmpty(choice.Lang) ? null : new AudioChoice { Lang = NormLang(choice.Lang), KeepOthers = choice.KeepOthers }
                 };
                 jobs.Add(job);
                 TrimFinished();
@@ -448,6 +498,106 @@ namespace WhatSearch.Services
                 Monitor.PulseAll(gate);
                 return job;
             }
+        }
+
+        /// <summary>音軌語言標籤正規化：ja／jpn 都算 jpn、en／eng 都算 eng…；沒標示是 und</summary>
+        public static string NormLang(string lang)
+        {
+            string l = (lang ?? string.Empty).Trim().ToLowerInvariant();
+            int dash = l.IndexOf('-');
+            if (dash > 0)
+            {
+                l = l.Substring(0, dash);
+            }
+            switch (l)
+            {
+                case "": case "und": case "mis": case "zxx": return "und";
+                case "ja": case "jp": case "jpn": return "jpn";
+                case "en": case "eng": return "eng";
+                case "zh": case "zho": case "chi": case "cmn": return "zho";
+                case "yue": return "yue";
+                case "ko": case "kor": return "kor";
+                default: return l;
+            }
+        }
+
+        public static string LangText(string normLang)
+        {
+            switch (normLang)
+            {
+                case "jpn": return "日語";
+                case "eng": return "英語";
+                case "zho": return "中文";
+                case "yue": return "粵語";
+                case "kor": return "韓語";
+                case "und": return "未標示語言";
+                default: return normLang;
+            }
+        }
+
+        /// <summary>
+        /// 依選擇決定輸出的音軌順序（來源音軌的索引）：符合語言的排前面（第一條當預設），其餘接在後面（KeepOthers）或丟掉。
+        /// 沒有指定、或這個檔案沒有該語言的音軌，回傳 null（維持原本的音軌，不重排）。
+        /// </summary>
+        static List<int> AudioOrder(MkvMediaInfo info, AudioChoice choice)
+        {
+            if (choice == null || string.IsNullOrEmpty(choice.Lang) || info.Audio.Count == 0)
+            {
+                return null;
+            }
+            List<int> chosen = new List<int>();
+            List<int> others = new List<int>();
+            for (int i = 0; i < info.Audio.Count; i++)
+            {
+                (NormLang(info.Audio[i].Language) == choice.Lang ? chosen : others).Add(i);
+            }
+            if (chosen.Count == 0)
+            {
+                return null;
+            }
+            return choice.KeepOthers ? chosen.Concat(others).ToList() : chosen;
+        }
+
+        public FolderAudioInfo GetFolderAudio(string folderPath)
+        {
+            FolderAudioInfo result = new FolderAudioInfo();
+            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            List<string> order = new List<string>();
+            foreach (ConvertFile cf in GetFixFiles(folderPath))
+            {
+                MkvMediaInfo info;
+                try
+                {
+                    info = Inspect(new FileInfo(Path.Combine(folderPath, cf.Name)));
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "讀取 MKV 音軌失敗 {0}", cf.Name);
+                    continue;
+                }
+                AudioFileView fv = new AudioFileView { Name = cf.Name };
+                foreach (MkvStreamInfo a in info.Audio)
+                {
+                    string lang = NormLang(a.Language);
+                    fv.Tracks.Add(new AudioTrackView { Lang = lang, LangText = LangText(lang), Name = a.Name, Label = a.Label, IsDefault = a.IsDefault });
+                }
+                result.Files.Add(fv);
+                foreach (string lang in fv.Tracks.Select(t => t.Lang).Distinct())
+                {
+                    if (counts.ContainsKey(lang) == false)
+                    {
+                        counts[lang] = 0;
+                        order.Add(lang);
+                    }
+                    counts[lang]++;
+                }
+                if (fv.Tracks.Count >= 2 && fv.Tracks.Select(t => t.Lang).Distinct().Count() >= 2)
+                {
+                    result.NeedsChoice = true;
+                }
+            }
+            result.Languages = order.Select(l => new AudioLangOption { Lang = l, Text = LangText(l), Files = counts[l] }).ToList();
+            return result;
         }
 
         public List<ConvertFile> GetFixFiles(string folderPath)
@@ -476,6 +626,11 @@ namespace WhatSearch.Services
 
         public List<ConvertJob> EnqueueFolder(string folderPath, string by, out string error)
         {
+            return EnqueueFolder(folderPath, by, null, out error);
+        }
+
+        public List<ConvertJob> EnqueueFolder(string folderPath, string by, AudioChoice choice, out string error)
+        {
             error = null;
             List<ConvertJob> queued = new List<ConvertJob>();
             if (Enabled == false)
@@ -493,7 +648,7 @@ namespace WhatSearch.Services
             foreach (ConvertFile f in files)
             {
                 string e;
-                ConvertJob job = Enqueue(Path.Combine(folderPath, f.Name), by, out e);
+                ConvertJob job = Enqueue(Path.Combine(folderPath, f.Name), by, choice, out e);
                 if (job != null)
                 {
                     queued.Add(job);
@@ -1018,11 +1173,17 @@ namespace WhatSearch.Services
             double? srcDuration = MatroskaSubtitleReader.GetDurationSeconds(src.FullName);
             int srcSubtitles = MatroskaSubtitleReader.ListAllTracks(src.FullName).Count(t => t.Type == 17);
             string plan = PlanText(srcInfo) ?? "不需轉換";
+            List<int> audioOrder = AudioOrder(srcInfo, job.Audio);
+            int expectedAudio = audioOrder == null ? srcInfo.Audio.Count : audioOrder.Count;
+            if (audioOrder != null)
+            {
+                plan += "，預設音軌 " + LangText(job.Audio.Lang) + (job.Audio.KeepOthers ? "" : "（其他音軌不保留）");
+            }
             string tmp = src.FullName + ".tmp";
             Stopwatch watch = Stopwatch.StartNew();
             try
             {
-                string error = RunFfmpeg(job, src.FullName, tmp, srcInfo, srcDuration);
+                string error = RunFfmpeg(job, src.FullName, tmp, srcInfo, srcDuration, audioOrder);
                 if (error != null)
                 {
                     return error;
@@ -1031,7 +1192,7 @@ namespace WhatSearch.Services
                 {
                     return null;
                 }
-                error = Verify(tmp, srcInfo, srcDuration, srcSubtitles);
+                error = Verify(tmp, expectedAudio, srcDuration, srcSubtitles);
                 if (error != null)
                 {
                     return error;
@@ -1051,7 +1212,7 @@ namespace WhatSearch.Services
             }
         }
 
-        string RunFfmpeg(ConvertJob job, string src, string tmp, MkvMediaInfo srcInfo, double? srcDuration)
+        string RunFfmpeg(ConvertJob job, string src, string tmp, MkvMediaInfo srcInfo, double? srcDuration, List<int> audioOrder)
         {
             TranscodeConfig tc = config.Transcode;
             ProcessStartInfo psi = new ProcessStartInfo
@@ -1065,9 +1226,23 @@ namespace WhatSearch.Services
             };
             List<string> args = new List<string>
             {
-                "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-i", src,
-                "-map", "0"
+                "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-i", src
             };
+            if (audioOrder == null)
+            {
+                args.AddRange(new[] { "-map", "0" });
+            }
+            else
+            {
+                // 指定了預設音軌：影片、依序排好的音軌、字幕、字型附件；章節與 metadata 沿用 ffmpeg 預設（從第一個輸入複製）
+                args.AddRange(new[] { "-map", "0:v" });
+                foreach (int ai in audioOrder)
+                {
+                    args.Add("-map");
+                    args.Add("0:a:" + ai.ToString(CultureInfo.InvariantCulture));
+                }
+                args.AddRange(new[] { "-map", "0:s?", "-map", "0:t?" });
+            }
             if (IsVideoCompatible(srcInfo))
             {
                 // 影片本來就能播：直接複製，只處理有問題的音軌，速度快很多，畫質也完全不變
@@ -1088,12 +1263,20 @@ namespace WhatSearch.Services
                 });
             }
             args.AddRange(new[] { "-c:a", "aac", "-b:a", Math.Max(64, tc.AudioBitrate).ToString(CultureInfo.InvariantCulture) + "k" });
-            for (int i = 0; i < srcInfo.Audio.Count; i++)
+            int outAudio = audioOrder == null ? srcInfo.Audio.Count : audioOrder.Count;
+            for (int i = 0; i < outAudio; i++)
             {
-                if (IsAudioKeep(srcInfo.Audio[i]))
+                MkvStreamInfo srcTrack = srcInfo.Audio[audioOrder == null ? i : audioOrder[i]];
+                if (IsAudioKeep(srcTrack))
                 {
                     args.Add("-c:a:" + i.ToString(CultureInfo.InvariantCulture));
                     args.Add("copy");        // 原本就是 AAC 或 MP3：直接複製，不重編
+                }
+                if (audioOrder != null)
+                {
+                    // 第一條（選的語言）標成預設，其餘取消預設，瀏覽器才會播第一條
+                    args.Add("-disposition:a:" + i.ToString(CultureInfo.InvariantCulture));
+                    args.Add(i == 0 ? "default" : "0");
                 }
             }
             args.AddRange(new[] { "-c:s", "copy", "-c:t", "copy", "-max_muxing_queue_size", "4096", "-f", "matroska", tmp });
@@ -1157,7 +1340,7 @@ namespace WhatSearch.Services
         }
 
         // 轉出來的檔案要真的達到目的才換掉原檔
-        static string Verify(string tmp, MkvMediaInfo srcInfo, double? srcDuration, int srcSubtitleCount)
+        static string Verify(string tmp, int expectedAudio, double? srcDuration, int srcSubtitleCount)
         {
             FileInfo fi = new FileInfo(tmp);
             if (fi.Exists == false || fi.Length == 0)
@@ -1169,9 +1352,9 @@ namespace WhatSearch.Services
             {
                 return "轉出的檔案影片軌不是 H.264 8-bit，已放棄";
             }
-            if (info.Audio.Count < srcInfo.Audio.Count)
+            if (info.Audio.Count < expectedAudio)
             {
-                return "轉出的檔案音訊軌變少了（原本 " + srcInfo.Audio.Count + " 條，現在 " + info.Audio.Count + " 條），已放棄";
+                return "轉出的檔案音訊軌變少了（預期 " + expectedAudio + " 條，現在 " + info.Audio.Count + " 條），已放棄";
             }
             if (IsAudioCompatible(info) == false)
             {

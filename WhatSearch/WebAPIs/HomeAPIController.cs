@@ -821,18 +821,66 @@ namespace WhatSearch.WebAPIs
             }
             string by = (User.Identity as System.Security.Claims.ClaimsIdentity)?.Label;
             string error;
-            List<ConvertJob> queued = videoConvertService.EnqueueFolder(folderPath, string.IsNullOrEmpty(by) ? User.Identity.Name : by, out error);
+            AudioChoice choice = null;
+            if (string.IsNullOrWhiteSpace(model.lang) == false)
+            {
+                string lang = VideoConvertService.NormLang(model.lang);
+                if (lang.Length > 8)
+                {
+                    return BadRequest("參數錯誤");
+                }
+                choice = new AudioChoice { Lang = lang, KeepOthers = model.keepOthers != false };
+            }
+            List<ConvertJob> queued = videoConvertService.EnqueueFolder(folderPath, string.IsNullOrEmpty(by) ? User.Identity.Name : by, choice, out error);
             if (queued.Count == 0)
             {
                 return BadRequest(error ?? "沒有排入任何檔案");
             }
-            logger.Info("MKV 修正：{0} 把 {1} 的 {2} 個檔案排進轉檔", User.Identity.Name, new DirectoryInfo(folderPath).Name, queued.Count);
+            logger.Info("MKV 修正：{0} 把 {1} 的 {2} 個檔案排進轉檔{3}", User.Identity.Name, new DirectoryInfo(folderPath).Name, queued.Count,
+                choice == null ? string.Empty : "（預設音軌 " + choice.Lang + (choice.KeepOthers ? "" : "，其他音軌不保留") + "）");
             return new { queued = queued.Count };
         }
 
         public class ConvertFixInputModel
         {
             public string id { get; set; }
+            /// <summary>預設播放的音軌語言（jpn、eng…）；沒帶就維持原本的音軌順序</summary>
+            public string lang { get; set; }
+            /// <summary>其他音軌要不要保留；沒帶當作保留</summary>
+            public bool? keepOthers { get; set; }
+        }
+
+        /// <summary>管理者按「修正」前先看：這個動畫資料夾需要修正的 MKV 各有哪些音軌，以及可選的預設語言</summary>
+        [HttpGet]
+        [Route("api/convertfix/audio")]
+        [UserAuthorize]
+        public dynamic ConvertFixAudio([FromQuery] string id)
+        {
+            if (User.IsInRole("Admin") == false)
+            {
+                return StatusCode(403);
+            }
+            string folderPath = SafeGetPath(id);
+            if (string.IsNullOrEmpty(folderPath) || Directory.Exists(folderPath) == false)
+            {
+                return NotFound("找不到這個資料夾");
+            }
+            if (ratingService.IsRateable(folderPath) == false)
+            {
+                return BadRequest("只能修正動畫資料夾裡的 MKV");
+            }
+            FolderAudioInfo info = videoConvertService.GetFolderAudio(folderPath);
+            return new
+            {
+                needs_choice = info.NeedsChoice,
+                languages = info.Languages.Select(l => new { lang = l.Lang, text = l.Text, files = l.Files }),
+                total = info.Files.Count,
+                files = info.Files.Select(f => new
+                {
+                    name = f.Name,
+                    tracks = f.Tracks.Select(t => new { lang = t.Lang, lang_text = t.LangText, name = t.Name, label = t.Label, is_default = t.IsDefault })
+                })
+            };
         }
 
         // ----- 關聯推薦（跨季作品）：管理者設定，所有登入的人能看 -----

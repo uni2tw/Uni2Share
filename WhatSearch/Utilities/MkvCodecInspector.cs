@@ -14,6 +14,10 @@ namespace WhatSearch.Utilities
         /// <summary>瀏覽器一定不支援的編碼（例如 VFW 的 XviD／DivX），不必再問瀏覽器</summary>
         public bool AlwaysUnsupported { get; set; }
         public bool IsDefault { get; set; }
+        /// <summary>軌道的語言標籤（ISO 639-2，例如 jpn、eng；沒標示是 und）</summary>
+        public string Language { get; set; }
+        /// <summary>軌道名稱（封裝時寫的，例如 Japanese、English 5.1）；沒有是 null</summary>
+        public string Name { get; set; }
     }
 
     public class MkvMediaInfo
@@ -98,7 +102,7 @@ namespace WhatSearch.Utilities
         static MkvStreamInfo DescribeAudio(MkvSubtitleTrack t)
         {
             string codec = t.CodecId ?? string.Empty;
-            MkvStreamInfo s = new MkvStreamInfo { IsDefault = t.IsDefault };
+            MkvStreamInfo s = new MkvStreamInfo { IsDefault = t.IsDefault, Language = t.Language, Name = t.Name };
             if (codec.StartsWith("A_AAC", StringComparison.Ordinal)) { s.Label = "AAC"; s.Mime = "mp4a.40.2"; }
             else if (codec == "A_AC3") { s.Label = "AC3"; s.Mime = "ac-3"; }
             else if (codec == "A_EAC3") { s.Label = "E-AC3"; s.Mime = "ec-3"; }
