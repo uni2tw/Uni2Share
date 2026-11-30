@@ -609,6 +609,9 @@
                     <button v-if="isLoggedIn" type="button" v-on:click.stop="vm_menuAction(vm_openPlayStats)">
                         <i class="fa fa-chart-simple"></i> 聽歌統計
                     </button>
+                    <button v-if="isLoggedIn" type="button" v-on:click.stop="vm_menuAction(vm_openWatched)">
+                        <i class="fa fa-clock-rotate-left"></i> 最近看過
+                    </button>
                     <a v-if="isAdmin" href="/admin"><i class="fa fa-user-shield"></i> 管理<span v-if="alertUnread > 0" class="news-count">{{ alertUnread > 99 ? '99+' : alertUnread }}</span></a>
                     <a v-if="isLoggedIn" :href="accountHref()"><i class="fa fa-user"></i> 我的帳號</a>
                     <a v-if="isLoggedIn" :href="logoutHref()"><i class="fa fa-sign-out-alt"></i> 登出</a>
@@ -1237,6 +1240,30 @@
         </div>
     </div>
 
+    <div class="lightbox-overlay" v-if="watchedDlg" v-on:click.self="watchedDlg = null">
+        <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:14px 16px; max-width:560px; max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:bold;"><i class="fa fa-clock-rotate-left"></i> 最近看過</div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" v-on:click="watchedDlg = null"><i class="fa fa-times"></i></button>
+            </div>
+            <div v-if="watchedDlg.loading" style="padding:24px; text-align:center; color:#888;"><i class="fa fa-spinner fa-spin"></i> 載入中</div>
+            <div v-else-if="watchedDlg.error" style="padding:24px; text-align:center; color:#b02a37;">{{ watchedDlg.error }}</div>
+            <template v-else>
+                <div v-if="watchedDlg.items.length === 0" style="padding:24px 8px; text-align:center; color:#888;">還沒有紀錄。<br />登入後看影片，看超過 30 秒就會記下來。</div>
+                <div v-for="e in watchedDlg.items" :key="e.key" class="stat-row" :class="{'stat-click': !e.missing, 'stat-gone': e.missing}" v-on:click="vm_watchedGo(e)">
+                    <div class="stat-main">
+                        <div class="stat-title">{{ e.work }}<span v-if="e.missing" class="stat-gone-tag">已不存在</span></div>
+                        <div class="stat-sub">{{ e.title }}</div>
+                        <div class="stat-sub" style="color:#198754;">{{ vm_watchedState(e) }}</div>
+                    </div>
+                    <span class="stat-count" style="font-weight:normal; color:#888;">{{ vm_statTime(e.time) }}</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" style="flex:0 0 auto;" title="從清單移除" v-on:click.stop="vm_watchedRemove(e)"><i class="fa fa-times"></i></button>
+                </div>
+                <div v-if="watchedDlg.items.length > 0" style="font-size:12px; color:#999; margin-top:8px;">點一列會直接從上次看到的地方繼續播放；已看完的會接著播下一集。同一部作品只留最後看的那一集，最多保留 30 部。</div>
+            </template>
+        </div>
+    </div>
+
     <div class="lightbox-overlay" v-if="noticeDialog">
         <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:14px 16px; max-width:420px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1548,6 +1575,10 @@
                     noticeDialog: null,
                     // 聽歌統計視窗：{ days, tab, loading, error, data }；null 是關閉
                     playStats: null,
+                    // 最近看過視窗：{ loading, error, items }；null 是關閉。pendingWatched：點了清單後，等資料夾載入完要播的那集
+                    watchedDlg: null,
+                    pendingWatched: null,
+                    watchedReportAt: 0,
                     playStatRanges: [
                         { days: 7, text: '7 天' }, { days: 30, text: '30 天' }, { days: 365, text: '一年' }, { days: 0, text: '全部' }
                     ],
@@ -3622,6 +3653,91 @@
                     if (+m[1] === today.getFullYear()) { return m[2] + '/' + m[3] + ' ' + m[4]; }
                     return m[1] + '/' + m[2] + '/' + m[3];
                 },
+                // ----- 最近看過（影片／動畫，記在伺服器，每位會員一份）-----
+                vm_openWatched: function () {
+                    this.watchedDlg = { loading: true, error: '', items: [] };
+                    // 取回 Vue 包過的物件：之後改它畫面才會更新，也才能跟 this.watchedDlg 比對是不是同一個視窗
+                    let st = this.watchedDlg;
+                    api.getWatched().then(res => {
+                        if (this.watchedDlg === st) {
+                            st.items = (res.data && res.data.items) || [];
+                            st.loading = false;
+                        }
+                    }).catch(err => {
+                        if (err && err.response && err.response.status === 401) {
+                            this.redirectToLogin('');
+                            return;
+                        }
+                        if (this.watchedDlg === st) {
+                            st.error = '載入失敗，請稍後再試';
+                            st.loading = false;
+                        }
+                    });
+                },
+                vm_watchedClock: function (sec) {
+                    sec = Math.max(0, Math.floor(sec || 0));
+                    let h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+                    let mm = (h > 0 && m < 10 ? '0' : '') + m;
+                    return (h > 0 ? h + ':' : '') + mm + ':' + (s < 10 ? '0' : '') + s;
+                },
+                vm_watchedState: function (e) {
+                    if (e.w) {
+                        return e.key === e.id ? '已看完' : '已看完，點了接著看下一集';
+                    }
+                    return '看到 ' + this.vm_watchedClock(e.t) + ' / ' + this.vm_watchedClock(e.d);
+                },
+                vm_watchedGo: function (e) {
+                    if (e.missing || !e.folderId) {
+                        return;
+                    }
+                    this.watchedDlg = null;
+                    this.pendingWatched = { id: e.id, next: !!e.w && e.key !== e.id, t: e.t, d: e.d, done: !!e.w };
+                    this.vm_getFolder(e.folderId, true);
+                },
+                vm_watchedRemove: function (e) {
+                    let st = this.watchedDlg;
+                    api.removeWatched(e.key).then(() => {
+                        if (this.watchedDlg === st) {
+                            st.items = st.items.filter(x => x.key !== e.key);
+                        }
+                    }).catch(() => { this.vm_toast('移除失敗，請稍後再試'); });
+                },
+                // 資料夾載入完成後，依「最近看過」的點選決定要播哪一集（已看完就接下一集；找不到就停在資料夾）
+                vm_playPendingWatched: function () {
+                    let pw = this.pendingWatched;
+                    this.pendingWatched = null;
+                    if (!pw) {
+                        return;
+                    }
+                    let list = this.videoFolder ? this.videoFolder.episodes.map(x => x.item) : this.items.filter(t => t.type === 'video');
+                    let idx = list.findIndex(t => t.id === pw.id);
+                    if (idx === -1) {
+                        return;
+                    }
+                    let target = pw.next ? list[idx + 1] : list[idx];
+                    if (!target) {
+                        this.vm_toast('這部已經看到最後一集了');
+                        return;
+                    }
+                    if (!pw.next && !pw.done && pw.t > 5) {
+                        // 伺服器上的進度比這個瀏覽器記的新（例如換了手機），以伺服器的為準
+                        let map = Object.assign({}, this.videoProgress);
+                        map[target.id] = { t: pw.t, d: pw.d, w: 0 };
+                        this.videoProgress = map;
+                    }
+                    this.vm_changeFolder(target);
+                },
+                // 回報看到哪裡：看超過 30 秒才記，最多每 20 秒一次；看完立刻記
+                vm_reportWatched: function (id, t, d, ended) {
+                    if (!this.isLoggedIn || !id || !isFinite(d) || d <= 0 || (!ended && t < 30)) {
+                        return;
+                    }
+                    if (!ended && Date.now() - this.watchedReportAt < 20000) {
+                        return;
+                    }
+                    this.watchedReportAt = Date.now();
+                    api.recordWatched(id, t, d, ended).catch(() => { });
+                },
                 // 跳到曲目／專輯所在的資料夾（CUE 曲目沒有資料夾）
                 vm_statGo: function (folderId) {
                     if (!folderId) {
@@ -4944,6 +5060,7 @@
                     }
                     this.videoProgress = map;
                     try { window.localStorage.setItem('videoProgress', JSON.stringify(map)); } catch (e) { }
+                    this.vm_reportWatched(id, t, d, ended);
                 },
                 vm_epState: function (id) {
                     let p = this.videoProgress[id];
@@ -5284,6 +5401,9 @@
                         if (target) {
                             this.vm_changeFolder(target);
                         }
+                    }
+                    if (this.pendingWatched) {
+                        this.vm_playPendingWatched();
                     }
 
                     let self = this;
