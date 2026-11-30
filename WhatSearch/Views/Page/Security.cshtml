@@ -92,11 +92,8 @@
         <h1 class="h3" style="display:flex; align-items:center; gap:10px;">
             <button type="button" class="btn btn-sm btn-info" v-on:click="vm_home()" title="回首頁"><i class="fa fa-home"></i></button>
             異常請求
-            <span style="margin-left:auto; display:flex; gap:6px;">
-                <a href="/admin" class="btn btn-sm btn-outline-secondary"><i class="fa fa-users"></i> 會員管理</a>
-                <a href="/admin/monitor" class="btn btn-sm btn-outline-secondary"><i class="fa fa-chart-line"></i> 播放監控</a>
-                <a href="/admin/convert" class="btn btn-sm btn-outline-secondary"><i class="fa fa-film"></i> MKV 轉檔</a>
-                <a href="/admin/ratings" class="btn btn-sm btn-outline-secondary"><i class="fa fa-star"></i> 評分管理</a>
+            <span style="margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                @await Html.PartialAsync("_AdminNav.cshtml", "security")
             </span>
         </h1>
         <div style="font-size:13px; color:#666; margin:0 0 12px 0; line-height:1.7;">

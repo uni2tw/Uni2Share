@@ -1,0 +1,17 @@
+﻿@model string
+@* 後台共用導覽：Model 是目前頁面的 key，目前這頁不顯示。異常請求的未讀徽章靠頁面自己的 Vue 資料 alertUnread，只有 members 頁有這個資料，所以只在該頁輸出徽章。 *@
+@{
+    var items = new[] {
+        new { Key = "members", Href = "/admin", Icon = "fa-users", Text = "會員管理" },
+        new { Key = "monitor", Href = "/admin/monitor", Icon = "fa-chart-line", Text = "播放監控" },
+        new { Key = "security", Href = "/admin/security", Icon = "fa-shield-halved", Text = "異常請求" },
+        new { Key = "convert", Href = "/admin/convert", Icon = "fa-film", Text = "MKV 轉檔" },
+        new { Key = "messages", Href = "/admin/messages", Icon = "fa-envelope", Text = "管理者訊息" },
+        new { Key = "ratings", Href = "/admin/ratings", Icon = "fa-star", Text = "評分管理" },
+    };
+}
+@foreach (var it in items)
+{
+    if (it.Key == Model) { continue; }
+    <a href="@it.Href" class="btn btn-sm btn-outline-secondary"><i class="fa @it.Icon"></i> @it.Text@if (it.Key == "security" && Model == "members") {<span v-if="alertUnread > 0" class="badge bg-danger" style="margin-left:4px;">{{ alertUnread }}</span>}</a>
+}
