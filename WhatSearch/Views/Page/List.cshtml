@@ -1277,6 +1277,9 @@
                         <i class="fa fa-folder-open" style="color:orange; font-size:20px;"></i>
                         <div style="flex:1; min-width:0;">
                             <div style="font-size:15px; word-break:break-all;">{{ w.title }}</div>
+                            <span v-if="w.rating > 0" class="rating-stars" style="display:block;">
+                                <span v-for="n in 5" :key="n" class="rstar" :class="{'rstar-off': !(w.rating >= n - 0.5)}" style="width:15px; height:18px; font-size:12px;"><i :class="vm_starClass(w.rating, n)"></i></span>
+                            </span>
                             <div style="font-size:12px; color:#888;">{{ w.where }}</div>
                         </div>
                         <i v-if="w.id" class="fa fa-chevron-right" style="color:#bbb;"></i>
@@ -1294,6 +1297,9 @@
                         <input type="checkbox" v-model="relatedDlg.sel[w.key]" style="width:16px; height:16px;" />
                         <div style="flex:1; min-width:0;">
                             <div style="font-size:14px; word-break:break-all;">{{ w.title }}</div>
+                            <span v-if="w.rating > 0" class="rating-stars" style="display:block;">
+                                <span v-for="n in 5" :key="n" class="rstar" :class="{'rstar-off': !(w.rating >= n - 0.5)}" style="width:15px; height:18px; font-size:12px;"><i :class="vm_starClass(w.rating, n)"></i></span>
+                            </span>
                             <div style="font-size:12px; color:#888;">{{ w.where }}</div>
                         </div>
                     </label>
@@ -1312,6 +1318,9 @@
                         <input type="checkbox" v-model="relatedDlg.sel[w.key]" style="width:16px; height:16px;" />
                         <div style="flex:1; min-width:0;">
                             <div style="font-size:14px; word-break:break-all;">{{ w.title }}</div>
+                            <span v-if="w.rating > 0" class="rating-stars" style="display:block;">
+                                <span v-for="n in 5" :key="n" class="rstar" :class="{'rstar-off': !(w.rating >= n - 0.5)}" style="width:15px; height:18px; font-size:12px;"><i :class="vm_starClass(w.rating, n)"></i></span>
+                            </span>
                             <div style="font-size:12px; color:#888;">{{ w.where }}</div>
                         </div>
                     </label>

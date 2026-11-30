@@ -835,13 +835,20 @@ namespace WhatSearch.WebAPIs
         }
 
         // ----- 關聯推薦（跨季作品）：管理者設定，所有登入的人能看 -----
+        /// <summary>關聯作品清單；rating 是目前使用者自己的評分（沒評分為 null）</summary>
+        IEnumerable<object> RelatedItems(IEnumerable<RelatedWork> works)
+        {
+            string me = User.Identity.IsAuthenticated ? User.Identity.Name : null;
+            return works.Select(w => (object)new { key = w.Key, title = w.Title, id = w.FolderId, where = w.Where, rating = ratingService.Resolve(w.Title, me).Rating }).ToList();
+        }
+
         object RelatedResult(string folderName, List<RelatedWork> related)
         {
             return new
             {
                 name = ratingService.Resolve(folderName).Plain,
                 can_edit = User.IsInRole("Admin"),
-                items = related.Select(w => new { key = w.Key, title = w.Title, id = w.FolderId, where = w.Where })
+                items = RelatedItems(related)
             };
         }
 
@@ -881,7 +888,7 @@ namespace WhatSearch.WebAPIs
                 return NotFound();
             }
             var found = relatedService.Search(keyword, new DirectoryInfo(folderPath).Name, 30);
-            return new { items = found.Select(w => new { key = w.Key, title = w.Title, id = w.FolderId, where = w.Where }) };
+            return new { items = RelatedItems(found) };
         }
 
         /// <summary>管理者設定關聯：keys 是要留在同組的其他作品；沒列出的現有成員會被移出，新的會連同它原本的整組一起併入</summary>
