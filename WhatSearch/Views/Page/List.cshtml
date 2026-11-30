@@ -1240,6 +1240,45 @@
         </div>
     </div>
 
+    <div class="lightbox-overlay" v-if="fixDlg" v-on:click.self="fixDlg.busy || (fixDlg = null)">
+        <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:14px 16px; max-width:480px; max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:bold;"><i class="fa fa-hammer"></i> 修正：選預設音軌</div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="fixDlg.busy" v-on:click="fixDlg = null"><i class="fa fa-times"></i></button>
+            </div>
+            <div style="font-size:13px; color:#666; margin-bottom:10px;">
+                這 {{ fixDlg.total }} 個 MKV 有不同語言的音軌。轉檔後瀏覽器只會播第一條，請選要當預設（排第一）的發音。
+            </div>
+            <label v-for="l in fixDlg.languages" :key="l.lang" style="display:flex; align-items:center; gap:8px; padding:6px 4px; cursor:pointer; margin:0; border-bottom:1px solid #f0f0f0;">
+                <input type="radio" name="fixLang" :value="l.lang" v-model="fixDlg.sel" style="width:16px; height:16px;" />
+                <span style="flex:1;">{{ l.text }}</span>
+                <span style="font-size:12px; color:#888;">{{ l.files }} 集有</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; padding:10px 4px 4px; cursor:pointer; margin:0;">
+                <input type="checkbox" v-model="fixDlg.keep" style="width:16px; height:16px;" />
+                <span>保留其他音軌（排在後面，檔案裡還在，只是網頁目前沒有切換選單）</span>
+            </label>
+            <div v-if="vm_fixDlgMissing() > 0" style="font-size:12px; color:#b26a00; margin-top:6px;">
+                <i class="fa fa-triangle-exclamation"></i> 有 {{ vm_fixDlgMissing() }} 個檔案沒有這個語言的音軌，那幾個維持原本的音軌順序。
+            </div>
+            <details style="margin-top:8px; font-size:12px; color:#666;">
+                <summary style="cursor:pointer;">各檔案的音軌</summary>
+                <div v-for="f in fixDlg.files" :key="f.name" style="margin-top:4px; word-break:break-all;">
+                    {{ f.name }}<br />
+                    <span v-for="(t, i) in f.tracks" :key="i" style="color:#888;">{{ i > 0 ? '、' : '　' }}{{ t.lang_text }} {{ t.label }}<span v-if="t.name">（{{ t.name }}）</span></span>
+                </div>
+            </details>
+            <div style="font-size:12px; color:#999; margin-top:8px;">原檔會搬進同資料夾的 .backup，轉好的檔案用原檔名放回原位。</div>
+            <div v-if="fixDlg.error" style="color:#dc3545; font-size:13px; margin-top:6px;">{{ fixDlg.error }}</div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+                <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="fixDlg.busy" v-on:click="fixDlg = null">取消</button>
+                <button type="button" class="btn btn-sm btn-danger" :disabled="fixDlg.busy || !fixDlg.sel" v-on:click="vm_fixDlgSubmit()">
+                    <i class="fa" :class="fixDlg.busy ? 'fa-spinner fa-spin' : 'fa-hammer'"></i> 開始轉檔
+                </button>
+            </div>
+        </div>
+    </div>
+
     <div class="lightbox-overlay" v-if="watchedDlg" v-on:click.self="watchedDlg = null">
         <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:14px 16px; max-width:560px; max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1577,6 +1616,8 @@
                     playStats: null,
                     // 最近看過視窗：{ loading, error, items }；null 是關閉。pendingWatched：點了清單後，等資料夾載入完要播的那集
                     watchedDlg: null,
+                    // 修正（MKV 轉檔）前選預設音軌的視窗：{ loading, error, languages, files, total, sel, keep, busy }；null 是關閉
+                    fixDlg: null,
                     pendingWatched: null,
                     watchedReportAt: 0,
                     playStatRanges: [
@@ -3312,14 +3353,59 @@
                     }
                     this.fixBusy = true;
                     this.fixError = '';
-                    api.convertFix(id).then(res => {
+                    // 先看音軌：同一個檔案有不同語言的音軌（例如日文＋英文發音）才跳視窗讓管理者選預設；否則維持一鍵修正
+                    api.convertFixAudio(id).then(res => {
+                        let d = res.data || {};
+                        if (!d.needs_choice) {
+                            this.vm_fixRun(id, '', true);
+                            return;
+                        }
+                        let langs = d.languages || [];
+                        let pick = langs.find(l => l.lang === 'jpn') || langs[0];
+                        this.fixDlg = { id: id, loading: false, error: '', languages: langs, files: d.files || [], total: d.total || 0, sel: pick ? pick.lang : '', keep: true, busy: false };
+                        this.fixBusy = false;
+                    }).catch(err => {
+                        let msg = err && err.response && typeof err.response.data === 'string' ? err.response.data : '';
+                        this.fixError = msg || '讀取音軌失敗，請稍後再試';
+                        this.fixBusy = false;
+                    });
+                },
+                // 送出修正；lang 為空就維持原本的音軌順序
+                vm_fixRun: function (id, lang, keepOthers) {
+                    this.fixBusy = true;
+                    this.fixError = '';
+                    api.convertFix(id, lang, keepOthers).then(res => {
                         this.fixMsg = '已排入 ' + res.data.queued + ' 個檔案轉檔，全部做完會傳訊息給管理者';
+                        this.fixDlg = null;
                     }).catch(err => {
                         let msg = err && err.response && typeof err.response.data === 'string' ? err.response.data : '';
                         this.fixError = msg || '排入轉檔失敗，請稍後再試';
+                        if (this.fixDlg) {
+                            this.fixDlg.error = this.fixError;
+                        }
                     }).finally(() => {
                         this.fixBusy = false;
+                        if (this.fixDlg) {
+                            this.fixDlg.busy = false;
+                        }
                     });
+                },
+                vm_fixDlgSubmit: function () {
+                    let dlg = this.fixDlg;
+                    if (!dlg || dlg.busy || !dlg.sel) {
+                        return;
+                    }
+                    dlg.busy = true;
+                    dlg.error = '';
+                    this.vm_fixRun(dlg.id, dlg.sel, dlg.keep);
+                },
+                // 這個語言在幾個檔案裡找不到（那幾個檔案維持原本的音軌順序）
+                vm_fixDlgMissing: function () {
+                    let dlg = this.fixDlg;
+                    if (!dlg || !dlg.sel) {
+                        return 0;
+                    }
+                    return dlg.files.filter(f => !f.tracks.some(t => t.lang === dlg.sel)).length;
                 },
                 // ----- 關聯推薦（跨季作品）：所有人看得到同組作品，只有管理者能設定 -----
                 // holder 是列表上的資料夾項目或目前頁面的 currentRating，存好後用來更新它的關聯數
