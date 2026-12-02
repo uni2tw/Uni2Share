@@ -6,7 +6,7 @@
     <RootNamespace>WhatSearch</RootNamespace>
     <AssemblyName>WhatSearch</AssemblyName>
     <PackageId>WhatSearch</PackageId>
-	<Version>1.61.4</Version>
+	<Version>1.61.5</Version>
 	<DebugType>embedded</DebugType>
   </PropertyGroup>
 

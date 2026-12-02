@@ -726,7 +726,7 @@ namespace WhatSearch.Services
         {
             foreach (string sub in Directory.EnumerateDirectories(dir))
             {
-                if (HiddenFolder.IsHiddenName(Path.GetFileName(sub)))
+                if (HiddenFolder.IsHiddenDir(new DirectoryInfo(sub)))
                 {
                     continue;
                 }
