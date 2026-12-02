@@ -368,6 +368,10 @@
     .stat-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stat-sub { font-size: 12px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stat-gone { opacity: .55; }
+    .watched-bar { height: 3px; background: #e6e6e6; border-radius: 2px; margin-top: 4px; overflow: hidden; }
+    .watched-bar > i { display: block; height: 100%; background: #198754; }
+    .watched-rm { flex: 0 0 auto; border: 0; background: transparent; color: #aaa; padding: 4px 8px; line-height: 1; font-size: 14px; }
+    .watched-rm:hover { color: #b02a37; }
     .stat-gone-tag { font-size: 11px; color: #b26a00; border: 1px solid #e0b36a; border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
     .stat-count { flex: 0 0 auto; font-size: 13px; font-weight: bold; color: #198754; }
     .drag-handle {
@@ -1294,11 +1298,12 @@
                         <div class="stat-title">{{ e.work }}<span v-if="e.missing" class="stat-gone-tag">已不存在</span></div>
                         <div class="stat-sub">{{ e.title }}</div>
                         <div class="stat-sub" style="color:#198754;">{{ vm_watchedState(e) }}</div>
+                        <div class="watched-bar"><i :style="{ width: vm_watchedPct(e) + '%' }"></i></div>
                     </div>
                     <span class="stat-count" style="font-weight:normal; color:#888;">{{ vm_statTime(e.time) }}</span>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" style="flex:0 0 auto;" title="從清單移除" v-on:click.stop="vm_watchedRemove(e)"><i class="fa fa-times"></i></button>
+                    <button type="button" class="watched-rm" title="從清單移除" v-on:click.stop="vm_watchedRemove(e)"><i class="fa fa-times"></i></button>
                 </div>
-                <div v-if="watchedDlg.items.length > 0" style="font-size:12px; color:#999; margin-top:8px;">點一列會直接從上次看到的地方繼續播放；已看完的會接著播下一集。同一部作品只留最後看的那一集，最多保留 30 部。</div>
+                <div v-if="watchedDlg.items.length > 0" style="font-size:12px; color:#999; margin-top:8px;">點一列從上次的地方繼續播放，最多保留 30 部。</div>
             </template>
         </div>
     </div>
@@ -3766,9 +3771,16 @@
                     let mm = (h > 0 && m < 10 ? '0' : '') + m;
                     return (h > 0 ? h + ':' : '') + mm + ':' + (s < 10 ? '0' : '') + s;
                 },
+                // 進度條寬度（0-100）：已看完填滿，否則看到的時間 / 總長
+                vm_watchedPct: function (e) {
+                    if (e.w) {
+                        return 100;
+                    }
+                    return e.d > 0 ? Math.max(0, Math.min(100, Math.round(e.t / e.d * 100))) : 0;
+                },
                 vm_watchedState: function (e) {
                     if (e.w) {
-                        return e.key === e.id ? '已看完' : '已看完，點了接著看下一集';
+                        return e.key === e.id ? '已看完' : '已看完 · 接著下一集';
                     }
                     return '看到 ' + this.vm_watchedClock(e.t) + ' / ' + this.vm_watchedClock(e.d);
                 },
