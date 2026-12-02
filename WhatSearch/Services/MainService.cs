@@ -36,7 +36,7 @@ namespace WhatSearch.Services
                 return result;
             }
 
-            foreach (var subDirInfo in dirInfo.GetDirectories().Where(d => HiddenFolder.IsHiddenName(d.Name) == false))
+            foreach (var subDirInfo in dirInfo.GetDirectories().Where(d => HiddenFolder.IsHiddenDir(d) == false))
             {
                 string efid = fimgr.GetIdByFilePath(subDirInfo.FullName);
                 result.Add(new FileInfoView
@@ -484,7 +484,7 @@ namespace WhatSearch.Services
             for (int i = 1; i < segs.Length; i++)
             {
                 string next = Path.Combine(current.FullName, segs[i]);
-                if (Directory.Exists(next))
+                if (Directory.Exists(next) && HiddenFolder.IsBlockedPath(next) == false)
                 {
                     current = new DirectoryInfo(next);
                     continue;
@@ -497,7 +497,7 @@ namespace WhatSearch.Services
                 string[] remaining = segs.Skip(i + 1).ToArray();
                 foreach (DirectoryInfo sibling in current.GetDirectories())
                 {
-                    if (sibling.Attributes.HasFlag(FileAttributes.Hidden) || HiddenFolder.IsHiddenName(sibling.Name))
+                    if (HiddenFolder.IsHiddenDir(sibling))
                     {
                         continue;
                     }

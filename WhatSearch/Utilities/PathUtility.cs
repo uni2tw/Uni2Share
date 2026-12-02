@@ -129,6 +129,12 @@ namespace WhatSearch.Services
             absolutePath = Path.Combine(
                 targetFolder.Path,
                 string.Join(Path.DirectorySeparatorChar, bottomRelPaths));
+            // 隱藏資料夾（. 或 $ 開頭、Windows 隱藏屬性）不能用網址或 id 取用，任何身分都一樣：當成找不到
+            if (HiddenFolder.IsBlockedPath(absolutePath))
+            {
+                absolutePath = string.Empty;
+                return false;
+            }
             return true;
         }
     }
