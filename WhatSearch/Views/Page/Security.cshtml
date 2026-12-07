@@ -127,6 +127,22 @@
                             self.vm_showAlert('清除失敗，請稍後再試');
                         });
                     },
+                    // 來自設定的可疑國家（config 的 abnormal.suspiciousCountries）
+                    vm_badCountry: function (ev) {
+                        var cc = this.data && this.data.countries ? this.data.countries[ev.ip] : null;
+                        return !!cc && !!this.data.suspiciousCountries && this.data.suspiciousCountries.indexOf(cc) >= 0;
+                    },
+                    vm_suspiciousTitle: function (ev) {
+                        var reasons = [];
+                        if (ev.suspicious) {
+                            reasons.push('路徑像是在探測（.php、.env、wp-admin…）');
+                        }
+                        if (this.vm_badCountry(ev)) {
+                            var cc = this.data.countries[ev.ip];
+                            reasons.push('來自可疑國家：' + this.vm_country(cc) + '（' + cc + '）');
+                        }
+                        return reasons.join('；');
+                    },
                     vm_isNew: function (ev) {
                         return ev.time > this.seenBefore;
                     },
@@ -197,7 +213,7 @@
                             <td style="font-family:monospace; font-size:13px; white-space:nowrap;">
                                 <img v-if="data.countries && data.countries[ev.ip]" :src="vm_flag(data.countries[ev.ip])" :title="vm_country(data.countries[ev.ip]) + '（' + data.countries[ev.ip] + '）'" :alt="data.countries[ev.ip]" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'">
                                 {{ ev.ip }}
-                                <span v-if="ev.suspicious" class="badge bg-danger" title="路徑像是在探測（.php、.env、wp-admin…）" style="margin-left:4px;">可疑</span>
+                                <span v-if="ev.suspicious || vm_badCountry(ev)" class="badge bg-danger" :title="vm_suspiciousTitle(ev)" style="margin-left:4px;">可疑</span>
                                 <span v-if="ev.kind === 'login'" class="badge" :class="ev.locked ? 'bg-danger' : 'bg-warning text-dark'" style="margin-left:4px; font-family:sans-serif;">管理者登入失敗</span>
                             </td>
                             <td style="font-size:13px; white-space:nowrap;" :title="'最後一次 ' + vm_time(ev.last)">{{ ev.count }}</td>

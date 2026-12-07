@@ -300,6 +300,12 @@ namespace WhatSearch.Core
         /// <summary>最多保留幾筆事件，超過就刪最舊的</summary>
         [JsonPropertyName("maxEvents")]
         public int MaxEvents { get; set; } = 500;
+        /// <summary>
+        /// 來自這些國家（兩碼國碼，例如 CN、RU、IR）的來源 IP 一律在「異常請求」頁標成可疑；只影響標示，不會擋人。
+        /// 國家是用 data/ip-country.json 推測的，不一定準
+        /// </summary>
+        [JsonPropertyName("suspiciousCountries")]
+        public List<string> SuspiciousCountries { get; set; } = new List<string> { "CN", "RU", "IR" };
         /// <summary>不監控的來源 IP（單一 IP 或 a.b.c.d/nn），例如自己的辦公室</summary>
         [JsonPropertyName("ignoreIps")]
         public List<string> IgnoreIps { get; set; } = new List<string>();
