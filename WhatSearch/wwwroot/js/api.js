@@ -75,6 +75,17 @@ api.getWatched = function() {
 api.removeWatched = function(key) {
     return axios.post('/api/watched/remove', { key: key });
 }
+// 最近搜尋（每位會員一份，存伺服器）
+api.getSearches = function() {
+    return axios.get('/api/searches');
+}
+api.recordSearch = function(q) {
+    return axios.post('/api/searches', { q: q });
+}
+// q 留空 = 全部清除
+api.removeSearch = function(q) {
+    return axios.post('/api/searches/remove', { q: q || '' });
+}
 // 清除自己最愛裡找不到的項目（資料夾已改名或刪除）
 api.pruneFavorites = function() {
     return axios.post('/api/favorites/prune', {});

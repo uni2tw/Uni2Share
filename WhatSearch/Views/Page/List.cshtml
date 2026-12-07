@@ -368,6 +368,14 @@
     .stat-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stat-sub { font-size: 12px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stat-gone { opacity: .55; }
+    .recent-search-dropdown { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 1050; background: #fff; color: #222; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.25); max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
+    .recent-search-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; font-size: 15px; }
+    .recent-search-row:hover { background: #f3f8f5; }
+    .recent-search-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-search-rm { flex: 0 0 auto; border: 0; background: transparent; color: #aaa; padding: 2px 8px; line-height: 1; font-size: 14px; }
+    .recent-search-rm:hover { color: #b02a37; }
+    .recent-search-clear { padding: 8px 12px; text-align: right; font-size: 13px; color: #888; cursor: pointer; border-top: 1px solid #eee; }
+    .recent-search-clear:hover { color: #b02a37; }
     .watched-bar { height: 3px; background: #e6e6e6; border-radius: 2px; margin-top: 4px; overflow: hidden; }
     .watched-bar > i { display: block; height: 100%; background: #198754; }
     .watched-rm { flex: 0 0 auto; border: 0; background: transparent; color: #aaa; padding: 4px 8px; line-height: 1; font-size: 14px; }
@@ -586,9 +594,19 @@
                     <input type="text" id="search-component-keyword" ref="myText" v-model="keyword"
                         v-on:input="vm_searchInput($event)"
                         v-on:keyup.enter="vm_searchEnter"
-                        v-on:click="$event.target.select()"
+                        v-on:click="$event.target.select(); vm_recentShow()"
+                        v-on:focus="vm_recentShow()"
+                        v-on:blur="recentOpen = false"
                         enterkeyhint="search" autocomplete="off"
                         placeholder="什麼" class="form-control search-component-input" />
+                    <div v-if="recentOpen && recentSearches && recentSearches.length > 0 && !(keyword || '').trim()" class="recent-search-dropdown" v-on:mousedown.prevent>
+                        <div v-for="q in recentSearches" :key="q" class="recent-search-row" v-on:click="vm_recentPick(q)">
+                            <i class="fa fa-clock-rotate-left" style="color:#aaa;"></i>
+                            <span class="recent-search-text">{{ q }}</span>
+                            <button type="button" class="recent-search-rm" title="移除這筆" v-on:click.stop="vm_recentRemove(q)"><i class="fa fa-times"></i></button>
+                        </div>
+                        <div class="recent-search-clear" v-on:click="vm_recentClear()">清除全部</div>
+                    </div>
                 </div>
             </template>
         </div>
@@ -1573,6 +1591,10 @@
                     keyword: '',
                     footerMessage: '',
                     searchPerformed: false,
+                    // 最近搜尋（存伺服器，每位會員一份）：null 還沒載入；recentOpen 是下拉有沒有打開；lastRecordedSearch 避免同一個字連記兩次
+                    recentSearches: null,
+                    recentOpen: false,
+                    lastRecordedSearch: '',
                     // 邊打邊搜：停止輸入後延遲一下才查（searchTimer）；seq 用來丟掉過期的回應（慢的舊查詢不能蓋掉新的結果）
                     searchTimer: null,
                     searchSeq: 0,
@@ -4348,6 +4370,10 @@
                     })
                 },
                 vm_changeFolder: function (item) {
+                    if (this.searchIsVisible && this.searchPerformed) {
+                        // 搜尋結果裡點了東西：這次搜尋有用，記進最近搜尋
+                        this.vm_recordSearch(this.keyword);
+                    }
                     if (item.type == 'folder') {
                         this.vm_getFolder(item.id, true);
                     } else {
@@ -6025,6 +6051,50 @@
                 },
                 vm_searchEnter() {
                     this.doSearch(null, false);
+                    this.vm_recordSearch(this.keyword);
+                },
+                // ----- 最近搜尋：按 Enter、或搜尋後點了結果才記（邊打邊搜的中間字不記）-----
+                vm_recentShow() {
+                    if (this.isLoggedIn !== true) {
+                        return;
+                    }
+                    this.recentOpen = true;
+                    if (this.recentSearches === null) {
+                        api.getSearches().then(res => {
+                            this.recentSearches = ((res.data && res.data.items) || []).map(x => x.q);
+                        }).catch(() => { this.recentSearches = []; });
+                    }
+                },
+                vm_recordSearch(text) {
+                    text = (text || '').trim();
+                    if (this.isLoggedIn !== true || !text || text === this.lastRecordedSearch) {
+                        return;
+                    }
+                    this.lastRecordedSearch = text;
+                    if (this.recentSearches) {
+                        let low = text.toLowerCase();
+                        this.recentSearches = [text].concat(this.recentSearches.filter(x => x.toLowerCase() !== low)).slice(0, 10);
+                    }
+                    api.recordSearch(text).catch(() => { });
+                },
+                vm_recentPick(q) {
+                    this.recentOpen = false;
+                    this.keyword = q;
+                    this.doSearch(q, false);
+                    this.lastRecordedSearch = '';
+                    this.vm_recordSearch(q);
+                },
+                vm_recentRemove(q) {
+                    this.recentSearches = (this.recentSearches || []).filter(x => x !== q);
+                    if (this.lastRecordedSearch === q) {
+                        this.lastRecordedSearch = '';
+                    }
+                    api.removeSearch(q).catch(() => { });
+                },
+                vm_recentClear() {
+                    this.recentSearches = [];
+                    this.lastRecordedSearch = '';
+                    api.removeSearch('').catch(() => { });
                 },
                 vm_clearSearch() {
                     window.clearTimeout(this.searchTimer);
