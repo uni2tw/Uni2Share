@@ -405,6 +405,48 @@ namespace WhatSearch.Services
             return false;
         }
 
+        /// <summary>
+        /// 由一個來源 IP 產生黑名單規則：scope = "ip" 只封這個 IP；scope = "range" 封同一段（IPv4 是 a.b.c.*，也就是同一個 /24；IPv6 是前 48 位元，a:b:c:*）。
+        /// 管理頁只透過這個方法加規則，不讓使用者自己打規則
+        /// </summary>
+        public static bool TryBuildPattern(string ip, string scope, out string pattern, out string message)
+        {
+            pattern = null;
+            message = null;
+            string text = (ip ?? string.Empty).Trim();
+            IPAddress addr = text.Length == 0 || IsLooseIpv4(text) ? null : Parse(text);
+            if (addr == null)
+            {
+                message = "不是有效的 IP";
+                return false;
+            }
+            if (IPAddress.IsLoopback(addr))
+            {
+                message = "本機位址不會被擋，不需要加入";
+                return false;
+            }
+            if (string.Equals(scope, "ip", StringComparison.Ordinal))
+            {
+                pattern = addr.ToString();
+                return true;
+            }
+            if (string.Equals(scope, "range", StringComparison.Ordinal))
+            {
+                if (addr.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    byte[] b = addr.GetAddressBytes();
+                    pattern = b[0] + "." + b[1] + "." + b[2] + ".*";
+                }
+                else
+                {
+                    pattern = string.Join(":", Expand(addr).Split(':').Take(3)) + ":*";
+                }
+                return true;
+            }
+            message = "參數錯誤";
+            return false;
+        }
+
         /// <summary>IPv6 展開成 8 組各 4 位的十六進位（xxxx:xxxx:...），給萬用字元比對</summary>
         static string Expand(IPAddress ip)
         {
