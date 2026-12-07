@@ -119,9 +119,22 @@ namespace WhatSearch.Controllers
         {
             AbnormalSnapshot snap = Ioc.Get<IAbnormalRequestService>().Get();
             AbnormalRequestConfig cfg = Ioc.GetConfig().Abnormal;
+            IIpCountryService ipCountry = Ioc.Get<IIpCountryService>();
+            Dictionary<string, string> countries = new Dictionary<string, string>();
+            foreach (string ip in snap.Events.Select(e => e.Ip).Distinct())
+            {
+                string cc = ipCountry.Lookup(ip);
+                if (cc != null)
+                {
+                    countries[ip] = cc;
+                }
+            }
+            IpCountryInfo geo = ipCountry.GetInfo();
             return new
             {
                 events = snap.Events,
+                countries = countries,
+                geo = new { loaded = geo.Loaded, updated = geo.Updated, v4 = geo.V4Count, v6 = geo.V6Count, running = geo.Running, error = geo.LastError },
                 unread = snap.Unread,
                 lastRead = snap.LastRead,
                 enabled = cfg.Enabled,
@@ -173,6 +186,16 @@ namespace WhatSearch.Controllers
         {
             Ioc.Get<IAdminMessageService>().Clear();
             return new { Success = 1, Message = "已清除訊息" };
+        }
+
+        /// <summary>開始更新「IP → 國家」資料（背景下載 RIR 公開資料，約數十秒）；已經在更新中就回 Success=0</summary>
+        [HttpPost]
+        [Route("admin/security/geo/update")]
+        [RoleAuthorize("Admin")]
+        public dynamic SecurityGeoUpdate()
+        {
+            bool started = Ioc.Get<IIpCountryService>().StartUpdate();
+            return new { Success = started ? 1 : 0, Message = started ? "開始更新" : "正在更新中" };
         }
 
         [HttpPost]

@@ -43,6 +43,7 @@ namespace WhatSearch.Core
             builder.RegisterType<UnplayableService>().As<IUnplayableService>().SingleInstance();
             builder.RegisterType<RelatedService>().As<IRelatedService>().SingleInstance();
             builder.RegisterType<AdminMessageService>().As<IAdminMessageService>().SingleInstance();
+            builder.RegisterType<IpCountryService>().As<IIpCountryService>().SingleInstance();
             builder.RegisterType<AbnormalRequestService>().As<IAbnormalRequestService>().SingleInstance();
             builder.RegisterType<VideoConvertService>().As<IVideoConvertService>().SingleInstance();
             builder.RegisterType<NewsService>().As<INewsService>().SingleInstance();
