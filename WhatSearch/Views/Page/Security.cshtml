@@ -13,6 +13,9 @@
                         // 載入當下的「上次已讀時間」：比它新的事件這次畫面上標示「新」，載入後才把全部標成已讀
                         seenBefore: 0,
                         geoTimer: null,
+                        blPattern: '',
+                        blNote: '',
+                        blBusy: false,
                         regionNames: (typeof Intl !== 'undefined' && Intl.DisplayNames) ? new Intl.DisplayNames(['zh-TW'], { type: 'region' }) : null
                     }
                 },
@@ -143,6 +146,65 @@
                         }
                         return reasons.join('；');
                     },
+                    // 黑名單：規則可以是單一 IP、CIDR（45.144.52.0/24）或含 * 的萬用字元（45.144.*）
+                    vm_blFill: function (ip) {
+                        this.blPattern = ip;
+                        var el = document.querySelector('#blacklistPattern');
+                        if (el) {
+                            el.scrollIntoView({ block: 'center' });
+                            el.focus();
+                        }
+                    },
+                    vm_blAdd: function () {
+                        var self = this;
+                        var pattern = (self.blPattern || '').trim();
+                        if (!pattern || self.blBusy) {
+                            return;
+                        }
+                        self.blBusy = true;
+                        axios.post('/admin/security/blacklist/add', { pattern: pattern, note: self.blNote }).then(function (res) {
+                            var d = res.data || {};
+                            if (d.success === 1) {
+                                self.data.blacklist = d.blacklist;
+                                self.blPattern = '';
+                                self.blNote = '';
+                                self.vm_blRefreshBlocked();
+                            }
+                            self.vm_showAlert(d.message || '加入失敗');
+                        }).catch(function () {
+                            self.vm_showAlert('加入失敗，請稍後再試');
+                        }).then(function () {
+                            self.blBusy = false;
+                        });
+                    },
+                    vm_blRemove: function (item) {
+                        var self = this;
+                        if (!window.confirm('確定要把「' + item.pattern + '」從黑名單移除嗎？')) {
+                            return;
+                        }
+                        axios.post('/admin/security/blacklist/remove', { pattern: item.pattern }).then(function (res) {
+                            var d = res.data || {};
+                            if (d.success === 1) {
+                                self.data.blacklist = d.blacklist;
+                                self.vm_blRefreshBlocked();
+                            }
+                            self.vm_showAlert(d.message || '移除失敗');
+                        }).catch(function () {
+                            self.vm_showAlert('移除失敗，請稍後再試');
+                        });
+                    },
+                    // 黑名單變動後，重新問一次伺服器哪些事件的 IP 已被擋（只更新這一欄，不動「新」標示）
+                    vm_blRefreshBlocked: function () {
+                        var self = this;
+                        axios.get('/admin/security/data').then(function (res) {
+                            if (res.data && res.data.blockedIps) {
+                                self.data.blockedIps = res.data.blockedIps;
+                            }
+                        }).catch(function () { });
+                    },
+                    vm_isBlocked: function (ev) {
+                        return !!this.data && !!this.data.blockedIps && this.data.blockedIps.indexOf(ev.ip) >= 0;
+                    },
                     vm_isNew: function (ev) {
                         return ev.time > this.seenBefore;
                     },
@@ -185,6 +247,42 @@
         <div v-if="!loaded" style="color:#888; padding:20px 0;">載入中…</div>
 
         <div v-else>
+            <div class="card" style="margin-bottom:14px;">
+                <div class="card-header" style="font-weight:bold; font-size:14px;">
+                    <i class="fa fa-ban"></i> IP 黑名單（{{ data.blacklist.length }} 筆）
+                </div>
+                <div class="card-body" style="padding:10px 14px; font-size:13px;">
+                    <div style="color:#666; line-height:1.7; margin-bottom:8px;">
+                        名單裡的 IP 一連進來就直接被斷線，不回任何內容，立即生效。規則可以寫單一 IP（<code>1.2.3.4</code>）、整段（<code>45.144.52.0/24</code>），或用 <b>*</b> 當萬用字元（<code>45.144.*</code>、<code>1.2.*.5</code>、<code>2402:7500:*</code>）。
+                        本機永遠不擋；規則若會擋到你目前的連線，不會加入。下面異常請求每筆 IP 旁的「封鎖」會把它填進來，你可以改成萬用字元再按加入。
+                    </div>
+                    <form style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;" v-on:submit.prevent="vm_blAdd()">
+                        <input id="blacklistPattern" type="text" class="form-control form-control-sm" style="width:220px; font-family:monospace;" maxlength="45" placeholder="IP、45.144.52.0/24 或 45.144.*" autocomplete="off" v-model="blPattern">
+                        <input type="text" class="form-control form-control-sm" style="width:220px;" maxlength="100" placeholder="備註（選填）" autocomplete="off" v-model="blNote">
+                        <button type="submit" class="btn btn-sm btn-danger" :disabled="blBusy || !blPattern.trim()"><i class="fa fa-ban"></i> 加入黑名單</button>
+                    </form>
+                    <div v-if="data.blacklist.length === 0" style="color:#888;">目前沒有黑名單規則。</div>
+                    <div v-else class="table-responsive">
+                        <table class="table table-sm align-middle" style="margin:0; font-size:13px;">
+                            <thead>
+                                <tr style="font-size:12px; color:#888;">
+                                    <th>規則</th><th>備註</th><th style="white-space:nowrap;">加入時間</th><th style="white-space:nowrap;">已擋次數</th><th style="white-space:nowrap;">最後一次擋</th><th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="b in data.blacklist" :key="b.pattern">
+                                    <td style="font-family:monospace; white-space:nowrap;">{{ b.pattern }}</td>
+                                    <td style="word-break:break-all;">{{ b.note }}</td>
+                                    <td style="white-space:nowrap; color:#666;" :title="b.addedBy ? '加入者：' + b.addedBy : ''">{{ vm_time(b.added) }}</td>
+                                    <td style="white-space:nowrap;">{{ b.hits.toLocaleString() }}</td>
+                                    <td style="white-space:nowrap; color:#666;">{{ b.last ? vm_time(b.last) : '—' }}</td>
+                                    <td style="text-align:right;"><button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" v-on:click="vm_blRemove(b)">移除</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
             <div style="display:flex; align-items:center; margin-bottom:8px;">
                 <span style="font-size:13px; color:#666;">共 {{ events.length }} 筆（新到舊）</span>
                 <span style="margin-left:auto; display:flex; gap:6px;">
@@ -213,6 +311,8 @@
                             <td style="font-family:monospace; font-size:13px; white-space:nowrap;">
                                 <img v-if="data.countries && data.countries[ev.ip]" :src="vm_flag(data.countries[ev.ip])" :title="vm_country(data.countries[ev.ip]) + '（' + data.countries[ev.ip] + '）'" :alt="data.countries[ev.ip]" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'">
                                 {{ ev.ip }}
+                                <span v-if="vm_isBlocked(ev)" class="badge bg-dark" title="這個 IP 已在黑名單裡" style="margin-left:4px; font-family:sans-serif;">已封鎖</span>
+                                <button v-else type="button" class="btn btn-outline-danger" style="padding:0 5px; font-size:11px; margin-left:4px; line-height:1.4;" title="加入黑名單（會先填進上方，可改成萬用字元）" v-on:click="vm_blFill(ev.ip)"><i class="fa fa-ban"></i> 封鎖</button>
                                 <span v-if="ev.suspicious || vm_badCountry(ev)" class="badge bg-danger" :title="vm_suspiciousTitle(ev)" style="margin-left:4px;">可疑</span>
                                 <span v-if="ev.kind === 'login'" class="badge" :class="ev.locked ? 'bg-danger' : 'bg-warning text-dark'" style="margin-left:4px; font-family:sans-serif;">管理者登入失敗</span>
                             </td>
