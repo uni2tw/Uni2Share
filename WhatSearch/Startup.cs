@@ -89,9 +89,14 @@ namespace WhatSearch
             // 用強制結束行程的方式關站不會走到這裡，靠定期存檔（monitor.flushSeconds）兜底
             appLifetime.ApplicationStopping.Register(() =>
             {
+                try { Ioc.Get<IBlacklistService>().Flush(); }
+                catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時補存黑名單失敗"); }
                 try { Ioc.Get<IPlaybackMonitorService>().Flush(); }
                 catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時補存播放監控失敗"); }
             });
+
+            // 黑名單最先：被擋的連線直接斷線，不進入後面任何處理
+            app.UseMiddleware<BlacklistMiddleware>();
 
             // 放在最前面，才看得到靜態檔也找不到的請求
             app.UseMiddleware<AbnormalRequestMiddleware>();

@@ -130,10 +130,14 @@ namespace WhatSearch.Controllers
                 }
             }
             IpCountryInfo geo = ipCountry.GetInfo();
+            IBlacklistService blacklist = Ioc.Get<IBlacklistService>();
+            List<string> blockedIps = snap.Events.Select(e => e.Ip).Distinct().Where(ip => blacklist.IsBlocked(ip)).ToList();
             return new
             {
                 events = snap.Events,
                 countries = countries,
+                blacklist = blacklist.GetAll(),
+                blockedIps = blockedIps,
                 suspiciousCountries = (cfg.SuspiciousCountries ?? new List<string>()).Select(c => (c ?? "").Trim().ToUpperInvariant()).Where(c => c.Length == 2).Distinct().ToList(),
                 geo = new { loaded = geo.Loaded, updated = geo.Updated, v4 = geo.V4Count, v6 = geo.V6Count, running = geo.Running, error = geo.LastError },
                 unread = snap.Unread,
@@ -187,6 +191,37 @@ namespace WhatSearch.Controllers
         {
             Ioc.Get<IAdminMessageService>().Clear();
             return new { Success = 1, Message = "已清除訊息" };
+        }
+
+        /// <summary>加一筆黑名單規則（單一 IP、CIDR、含 * 的萬用字元）；符合的連線之後直接被斷線，本機永遠不擋</summary>
+        [HttpPost]
+        [Route("admin/security/blacklist/add")]
+        [RoleAuthorize("Admin")]
+        public dynamic SecurityBlacklistAdd([FromBody] BlacklistAddModel model)
+        {
+            IBlacklistService service = Ioc.Get<IBlacklistService>();
+            if (model == null)
+            {
+                return new { Success = 0, Message = "參數錯誤" };
+            }
+            AbnormalRequestConfig cfg = Ioc.GetConfig().Abnormal;
+            string current = ClientIpResolver.Resolve(HttpContext, cfg == null ? null : cfg.TrustedProxies);
+            string message;
+            if (service.TryAdd(model.pattern, model.note, User.Identity.Name, current, out message) == false)
+            {
+                return new { Success = 0, Message = message };
+            }
+            return new { Success = 1, Message = "已加入黑名單", blacklist = service.GetAll() };
+        }
+
+        [HttpPost]
+        [Route("admin/security/blacklist/remove")]
+        [RoleAuthorize("Admin")]
+        public dynamic SecurityBlacklistRemove([FromBody] BlacklistRemoveModel model)
+        {
+            IBlacklistService service = Ioc.Get<IBlacklistService>();
+            bool removed = model != null && service.Remove(model.pattern);
+            return new { Success = removed ? 1 : 0, Message = removed ? "已從黑名單移除" : "找不到這條規則", blacklist = service.GetAll() };
         }
 
         /// <summary>開始更新「IP → 國家」資料（背景下載 RIR 公開資料，約數十秒）；已經在更新中就回 Success=0</summary>
@@ -788,6 +823,17 @@ namespace WhatSearch.Controllers
         {
             public string name { get; set; }
             public string password { get; set; }
+        }
+
+        public class BlacklistAddModel
+        {
+            public string pattern { get; set; }
+            public string note { get; set; }
+        }
+
+        public class BlacklistRemoveModel
+        {
+            public string pattern { get; set; }
         }
 
         public class AddMemberModel
