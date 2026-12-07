@@ -30,6 +30,7 @@ namespace WhatSearch.WebAPIs
         IFavoriteService favoriteService = Ioc.Get<IFavoriteService>();
         IPlayStatService playStatService = Ioc.Get<IPlayStatService>();
         IWatchedService watchedService = Ioc.Get<IWatchedService>();
+        IRecentSearchService recentSearchService = Ioc.Get<IRecentSearchService>();
         IActivityService activityService = Ioc.Get<IActivityService>();
         ILoudnessService loudnessService = Ioc.Get<ILoudnessService>();
         ITranscodeService transcodeService = Ioc.Get<ITranscodeService>();
@@ -1246,6 +1247,52 @@ namespace WhatSearch.WebAPIs
             return new { removed = watchedService.Remove(User.Identity.Name, model.key) };
         }
 
+        /// <summary>記一筆最近搜尋（前端按 Enter、或搜尋後點了結果才呼叫）。只記登入會員，每位最多 10 筆</summary>
+        [HttpPost]
+        [Route("api/searches")]
+        public dynamic RecordSearch([FromBody] RecentSearchInputModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || recentSearchService.Normalize(model.q) == null)
+            {
+                return BadRequest("參數錯誤");
+            }
+            recentSearchService.Record(User.Identity.Name, model.q);
+            return new { ok = true };
+        }
+
+        /// <summary>目前會員的最近搜尋，最新的在前</summary>
+        [HttpGet]
+        [Route("api/searches")]
+        public dynamic GetSearches()
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            return new { items = recentSearchService.Get(User.Identity.Name).Select(e => new { q = e.Query, time = e.Time.ToString("yyyy-MM-ddTHH:mm:ss") }).ToList() };
+        }
+
+        /// <summary>移除一筆最近搜尋；q 留空表示全部清除</summary>
+        [HttpPost]
+        [Route("api/searches/remove")]
+        public dynamic RemoveSearch([FromBody] RecentSearchInputModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || string.IsNullOrWhiteSpace(model.q))
+            {
+                recentSearchService.Clear(User.Identity.Name);
+                return new { removed = true };
+            }
+            return new { removed = recentSearchService.Remove(User.Identity.Name, model.q) };
+        }
+
         /// <summary>記下登入會員最後瀏覽的資料夾（後台會員列表的「最近看過」用）；失敗不影響瀏覽</summary>
         void RecordFolderActivity(string folderId)
         {
@@ -1512,6 +1559,11 @@ namespace WhatSearch.WebAPIs
             public double t { get; set; }
             public double d { get; set; }
             public bool ended { get; set; }
+        }
+
+        public class RecentSearchInputModel
+        {
+            public string q { get; set; }
         }
 
         public class WatchedRemoveModel
