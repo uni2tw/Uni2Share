@@ -134,6 +134,7 @@ namespace WhatSearch.Controllers
             {
                 events = snap.Events,
                 countries = countries,
+                suspiciousCountries = (cfg.SuspiciousCountries ?? new List<string>()).Select(c => (c ?? "").Trim().ToUpperInvariant()).Where(c => c.Length == 2).Distinct().ToList(),
                 geo = new { loaded = geo.Loaded, updated = geo.Updated, v4 = geo.V4Count, v6 = geo.V6Count, running = geo.Running, error = geo.LastError },
                 unread = snap.Unread,
                 lastRead = snap.LastRead,
