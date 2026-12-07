@@ -39,23 +39,17 @@ namespace WhatSearch.Services
     }
 
     /// <summary>
-    /// IP → 國家：用五大區域網路註冊機構（RIR）公開的 delegated-*-extended-latest 整理成 data/ip-country.json，啟動時讀進記憶體，查詢只在本機做二分搜尋。
-    /// 這是「註冊地」不是實際所在地，也不即時；只在管理者按「更新」時才去下載，不會自己定期更新。更新失敗會保留舊資料。
+    /// IP → 國家：用 DB-IP Lite 的國家資料（IP Geolocation by DB-IP，CC BY 4.0，https://db-ip.com，由 ip-location-db 以 CSV 公開）整理成 data/ip-country.json，
+    /// 啟動時讀進記憶體，查詢只在本機做二分搜尋。這是地理位置的推測，不即時、也不保證每筆都對；只在管理者按「更新」時才去下載，不會自己定期更新。更新失敗會保留舊資料。
     /// 檔案格式：{ "updated": "...", "v4": [[起始位址(數字), "國碼"], ...], "v6": [["前 64 位元的十六進位，尾端的 0 省略", "國碼"], ...] }，
-    /// 依起始位址排序，每一項管到下一項的起始位址之前；國碼是空字串表示這段沒有分配。
+    /// 依起始位址排序，每一項管到下一項的起始位址之前；國碼是空字串表示這段沒有資料。IPv6 只精確到 /32（資料量太大，掃描器也很少走 IPv6）。
     /// </summary>
     public class IpCountryService : IIpCountryService
     {
         static ILogger logger = LogManager.GetCurrentClassLogger();
         static readonly object thisLock = new object();
-        static readonly string[] Sources =
-        {
-            "https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest",
-            "https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest",
-            "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest",
-            "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest",
-            "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest"
-        };
+        const string SourceV4 = "https://cdn.jsdelivr.net/npm/@ip-location-db/dbip-country/dbip-country-ipv4.csv";
+        const string SourceV6 = "https://cdn.jsdelivr.net/npm/@ip-location-db/dbip-country/dbip-country-ipv6.csv";
 
         sealed class Table
         {
@@ -284,26 +278,8 @@ namespace WhatSearch.Services
             List<Range6> v6 = new List<Range6>();
             using (HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
             {
-                foreach (string url in Sources)
-                {
-                    using (HttpResponseMessage res = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
-                    {
-                        res.EnsureSuccessStatusCode();
-                        using (StreamReader reader = new StreamReader(await res.Content.ReadAsStreamAsync(), Encoding.UTF8))
-                        {
-                            int before = v4.Count + v6.Count;
-                            string line;
-                            while ((line = await reader.ReadLineAsync()) != null)
-                            {
-                                ParseLine(line, v4, v6);
-                            }
-                            if (v4.Count + v6.Count - before < 100)
-                            {
-                                throw new InvalidDataException("來源內容異常（幾乎沒有資料）：" + url);
-                            }
-                        }
-                    }
-                }
+                await DownloadAsync(http, SourceV4, line => ParseLine(line, v4, null));
+                await DownloadAsync(http, SourceV6, line => ParseLine(line, null, v6));
             }
 
             StringBuilder sb = new StringBuilder(2 * 1024 * 1024);
@@ -322,56 +298,59 @@ namespace WhatSearch.Services
             }
         }
 
+        static async Task DownloadAsync(HttpClient http, string url, Action<string> onLine)
+        {
+            using (HttpResponseMessage res = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                res.EnsureSuccessStatusCode();
+                using (StreamReader reader = new StreamReader(await res.Content.ReadAsStreamAsync(), Encoding.UTF8))
+                {
+                    int lines = 0;
+                    string line;
+                    while ((line = await reader.ReadLineAsync()) != null)
+                    {
+                        onLine(line);
+                        lines++;
+                    }
+                    if (lines < 1000)
+                    {
+                        throw new InvalidDataException("來源內容異常（幾乎沒有資料）：" + url);
+                    }
+                }
+            }
+        }
+
         static void ParseLine(string line, List<Range4> v4, List<Range6> v6)
         {
-            // registry|cc|type|start|value|date|status[|extensions]
-            if (line.Length == 0 || line[0] == '#')
+            // 起始位址,結束位址(含),國碼
+            string[] f = line.Split(',');
+            if (f.Length < 3 || f[2].Length != 2 || f[2] == "ZZ")
             {
                 return;
             }
-            string[] f = line.Split('|');
-            if (f.Length < 7 || f[1].Length != 2 || f[1] == "ZZ" || f[1] == "**")
+            IPAddress a, z;
+            if (IPAddress.TryParse(f[0], out a) == false || IPAddress.TryParse(f[1], out z) == false || a.AddressFamily != z.AddressFamily)
             {
                 return;
             }
-            if (f[6] != "allocated" && f[6] != "assigned")
+            string code = f[2].ToUpperInvariant();
+            byte[] b = a.GetAddressBytes();
+            byte[] e = z.GetAddressBytes();
+            if (a.AddressFamily == AddressFamily.InterNetwork && v4 != null)
             {
-                return;
-            }
-            string code = f[1].ToUpperInvariant();
-            if (f[2] == "ipv4")
-            {
-                IPAddress a;
-                long count;
-                if (IPAddress.TryParse(f[3], out a) == false || a.AddressFamily != AddressFamily.InterNetwork
-                    || long.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out count) == false || count <= 0)
-                {
-                    return;
-                }
-                byte[] b = a.GetAddressBytes();
                 long start = ((long)b[0] << 24) | ((long)b[1] << 16) | ((long)b[2] << 8) | b[3];
-                v4.Add(new Range4 { Start = start, End = Math.Min(start + count, 4294967296L), Code = code });
+                long end = ((long)e[0] << 24) | ((long)e[1] << 16) | ((long)e[2] << 8) | e[3];
+                v4.Add(new Range4 { Start = start, End = end + 1, Code = code });
             }
-            else if (f[2] == "ipv6")
+            else if (a.AddressFamily == AddressFamily.InterNetworkV6 && v6 != null)
             {
-                IPAddress a;
-                int len;
-                if (IPAddress.TryParse(f[3], out a) == false || a.AddressFamily != AddressFamily.InterNetworkV6
-                    || int.TryParse(f[4], NumberStyles.None, CultureInfo.InvariantCulture, out len) == false || len < 1 || len > 128)
-                {
-                    return;
-                }
-                byte[] b = a.GetAddressBytes();
-                ulong start = 0;
+                ulong start = 0, end = 0;
                 for (int k = 0; k < 8; k++)
                 {
                     start = (start << 8) | b[k];
+                    end = (end << 8) | e[k];
                 }
-                // 只看前 64 位元；比 /64 更小的分配當成 /64
-                int bits = Math.Min(len, 64);
-                ulong size = bits >= 64 ? 1UL : 1UL << (64 - bits);
-                ulong end = unchecked(start + size);
-                v6.Add(new Range6 { Start = start, End = end, Code = code });
+                v6.Add(new Range6 { Start = start, End = unchecked(end + 1), Code = code });
             }
         }
 
@@ -426,6 +405,40 @@ namespace WhatSearch.Services
             return h.Length > 0 ? h : "0";
         }
 
+        /// <summary>IPv6 只精確到 /32：在每個 /32 區塊的開頭取當時的國家，再把相鄰同國的合併（DB-IP 的 IPv6 切得很細，全留會有十幾 MB）</summary>
+        static List<KeyValuePair<ulong, string>> Coarsen(List<KeyValuePair<ulong, string>> items)
+        {
+            const ulong unit = 1UL << 32;
+            SortedSet<ulong> blocks = new SortedSet<ulong>();
+            foreach (KeyValuePair<ulong, string> p in items)
+            {
+                ulong floor = p.Key / unit * unit;
+                blocks.Add(floor);
+                if (floor != p.Key && floor <= ulong.MaxValue - unit)
+                {
+                    blocks.Add(floor + unit);
+                }
+            }
+            ulong[] keys = items.Select(p => p.Key).ToArray();
+            List<KeyValuePair<ulong, string>> result = new List<KeyValuePair<ulong, string>>();
+            string last = null;
+            foreach (ulong block in blocks)
+            {
+                int i = Array.BinarySearch(keys, block);
+                if (i < 0)
+                {
+                    i = ~i - 1;
+                }
+                string code = i >= 0 ? items[i].Value : "";
+                if (code != last)
+                {
+                    result.Add(new KeyValuePair<ulong, string>(block, code));
+                    last = code;
+                }
+            }
+            return result;
+        }
+
         static int WriteV6(List<Range6> list, out string json)
         {
             List<Range6> sorted = list.OrderBy(r => r.Start).ThenBy(r => r.End).ToList();
@@ -461,6 +474,7 @@ namespace WhatSearch.Services
             {
                 items.Add(new KeyValuePair<ulong, string>(cursor, ""));
             }
+            items = Coarsen(items);
             StringBuilder sb = new StringBuilder();
             sb.Append('[');
             for (int i = 0; i < items.Count; i++)
