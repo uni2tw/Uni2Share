@@ -193,7 +193,7 @@ namespace WhatSearch.Controllers
             return new { Success = 1, Message = "已清除訊息" };
         }
 
-        /// <summary>加一筆黑名單規則（單一 IP、CIDR、含 * 的萬用字元）；符合的連線之後直接被斷線，本機永遠不擋</summary>
+        /// <summary>把異常請求裡的一個來源 IP 加進黑名單：scope = ip 只封這個 IP，range 封同一段（IPv4 的 a.b.c.*）；符合的連線之後直接被斷線，本機永遠不擋</summary>
         [HttpPost]
         [Route("admin/security/blacklist/add")]
         [RoleAuthorize("Admin")]
@@ -204,14 +204,19 @@ namespace WhatSearch.Controllers
             {
                 return new { Success = 0, Message = "參數錯誤" };
             }
-            AbnormalRequestConfig cfg = Ioc.GetConfig().Abnormal;
-            string current = ClientIpResolver.Resolve(HttpContext, cfg == null ? null : cfg.TrustedProxies);
+            string pattern;
             string message;
-            if (service.TryAdd(model.pattern, model.note, User.Identity.Name, current, out message) == false)
+            if (BlacklistService.TryBuildPattern(model.ip, model.scope, out pattern, out message) == false)
             {
                 return new { Success = 0, Message = message };
             }
-            return new { Success = 1, Message = "已加入黑名單", blacklist = service.GetAll() };
+            AbnormalRequestConfig cfg = Ioc.GetConfig().Abnormal;
+            string current = ClientIpResolver.Resolve(HttpContext, cfg == null ? null : cfg.TrustedProxies);
+            if (service.TryAdd(pattern, model.note, User.Identity.Name, current, out message) == false)
+            {
+                return new { Success = 0, Message = message };
+            }
+            return new { Success = 1, Message = "已加入黑名單：" + pattern, blacklist = service.GetAll() };
         }
 
         [HttpPost]
@@ -827,7 +832,9 @@ namespace WhatSearch.Controllers
 
         public class BlacklistAddModel
         {
-            public string pattern { get; set; }
+            public string ip { get; set; }
+            /// <summary>ip＝只封這個 IP；range＝封同一段</summary>
+            public string scope { get; set; }
             public string note { get; set; }
         }
 
