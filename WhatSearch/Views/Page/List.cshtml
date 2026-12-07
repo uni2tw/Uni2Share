@@ -1595,6 +1595,7 @@
                     recentSearches: null,
                     recentOpen: false,
                     lastRecordedSearch: '',
+                    pressStartedInSearch: false,
                     // 邊打邊搜：停止輸入後延遲一下才查（searchTimer）；seq 用來丟掉過期的回應（慢的舊查詢不能蓋掉新的結果）
                     searchTimer: null,
                     searchSeq: 0,
@@ -2274,6 +2275,8 @@
             },
             mounted: function() {
                 window.addEventListener("keydown", this.handleKeyDownEvent);
+                document.addEventListener("mousedown", this.handleDocumentDown, true);
+                document.addEventListener("touchstart", this.handleDocumentDown, true);
                 document.addEventListener("click", this.handleDocumentClick);
                 this.pendingPlayId = new URLSearchParams(window.location.search).get('playId');
                 api.info().then(res => {
@@ -2331,18 +2334,24 @@
             },
             destroyed() {
                 window.removeEventListener("keydown", this.handleKeyDownEvent);
+                document.removeEventListener("mousedown", this.handleDocumentDown, true);
+                document.removeEventListener("touchstart", this.handleDocumentDown, true);
                 document.removeEventListener("click", this.handleDocumentClick);
             },
             methods: {
                 toggleMenu: function() {
                     this.menuOpen = !this.menuOpen;
                 },
+                handleDocumentDown: function(evt) {
+                    // 記下按下去的位置：從搜尋框內拖曳選字、放開時滑鼠跑到框外，不算「點外面」
+                    this.pressStartedInSearch = !!(evt.target.closest && evt.target.closest('.search-component-wrapper'));
+                },
                 handleDocumentClick: function(evt) {
                     if (evt.target.closest('.lightbox-overlay')) {
                         return;
                     }
                     this.menuOpen = false;
-                    if (this.searchIsVisible && evt.target.closest('.search-component-wrapper') == null) {
+                    if (this.searchIsVisible && evt.target.closest('.search-component-wrapper') == null && !this.pressStartedInSearch) {
                         this.toggleBarMode();
                     }
                 },
