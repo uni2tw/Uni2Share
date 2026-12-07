@@ -69,7 +69,7 @@
                         if (self.data.geo.running) {
                             return;
                         }
-                        if (!window.confirm('要更新「IP 國家」資料嗎？伺服器會去下載五大區域網路註冊機構的公開資料，約需 1 分鐘。')) {
+                        if (!window.confirm('要更新「IP 國家」資料嗎？伺服器會去下載 DB-IP 的國家資料（約 30 MB），約需 1 分鐘。')) {
                             return;
                         }
                         axios.post('/admin/security/geo/update', {}).then(function (res) {
@@ -156,7 +156,7 @@
             <span v-if="data && !data.enabled" style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 偵測目前是關閉的（config 的 abnormal.enabled）</span>
             <span v-if="failed" style="color:#dc3545;"><i class="fa fa-triangle-exclamation"></i> 載入失敗</span>
             <div v-if="data && data.geo" style="margin-top:4px;">
-                來源 IP 前面的國旗是這個 IP 的「註冊國家」（用五大區域網路註冊機構公開的分配資料對照，不是實際所在地，內網位址不顯示）。
+                來源 IP 前面的國旗是這個 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>，不保證每筆都準，內網位址不顯示）。
                 <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}（IPv4 {{ data.geo.v4.toLocaleString() }} 段、IPv6 {{ data.geo.v6.toLocaleString() }} 段）。</span>
                 <span v-else style="color:#b26a00;">目前沒有 IP 國家資料，請按右邊的「更新」。</span>
                 <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" :disabled="data.geo.running" v-on:click="vm_geoUpdate()">
