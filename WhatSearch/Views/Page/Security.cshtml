@@ -11,7 +11,9 @@
                         failed: false,
                         data: null,
                         // 載入當下的「上次已讀時間」：比它新的事件這次畫面上標示「新」，載入後才把全部標成已讀
-                        seenBefore: 0
+                        seenBefore: 0,
+                        geoTimer: null,
+                        regionNames: (typeof Intl !== 'undefined' && Intl.DisplayNames) ? new Intl.DisplayNames(['zh-TW'], { type: 'region' }) : null
                     }
                 },
                 computed: {
@@ -54,9 +56,60 @@
                             if (res.data.unread > 0) {
                                 axios.post('/admin/security/read', {}).catch(function () { });
                             }
+                            if (res.data.geo && res.data.geo.running) {
+                                self.vm_geoWatch();
+                            }
                         }).catch(function () {
                             self.failed = true;
                         });
+                    },
+                    // IP 國家資料更新：伺服器在背景下載，這裡每 2 秒問一次進度（只更新 geo 與國家對照，不動「新」標示）
+                    vm_geoUpdate: function () {
+                        var self = this;
+                        if (self.data.geo.running) {
+                            return;
+                        }
+                        if (!window.confirm('要更新「IP 國家」資料嗎？伺服器會去下載五大區域網路註冊機構的公開資料，約需 1 分鐘。')) {
+                            return;
+                        }
+                        axios.post('/admin/security/geo/update', {}).then(function (res) {
+                            self.data.geo.running = true;
+                            self.data.geo.error = null;
+                            self.vm_geoWatch();
+                        }).catch(function () {
+                            self.vm_showAlert('無法開始更新，請稍後再試');
+                        });
+                    },
+                    vm_geoWatch: function () {
+                        var self = this;
+                        window.clearTimeout(self.geoTimer);
+                        self.geoTimer = window.setTimeout(function () {
+                            axios.get('/admin/security/data').then(function (res) {
+                                if (res.data && res.data.geo) {
+                                    self.data.geo = res.data.geo;
+                                    self.data.countries = res.data.countries;
+                                    if (res.data.geo.running) {
+                                        self.vm_geoWatch();
+                                        return;
+                                    }
+                                    self.vm_showAlert(res.data.geo.error ? '更新失敗，保留舊資料：' + res.data.geo.error : 'IP 國家資料已更新');
+                                    return;
+                                }
+                                self.vm_geoWatch();
+                            }).catch(function () {
+                                self.vm_geoWatch();
+                            });
+                        }, 2000);
+                    },
+                    vm_flag: function (cc) {
+                        return '/assets/images/flags/' + cc.toLowerCase() + '.svg';
+                    },
+                    vm_country: function (cc) {
+                        try {
+                            return (this.regionNames && this.regionNames.of(cc)) || cc;
+                        } catch (e) {
+                            return cc;
+                        }
                     },
                     vm_clear: function () {
                         var self = this;
@@ -102,6 +155,15 @@
             另外，<b>管理者帳號</b>被猜密碼（連續錯誤達 3 次，以及帳號被鎖住那一刻）也會在這裡留一筆「管理者登入失敗」，不用等到帳號被鎖才發現。
             <span v-if="data && !data.enabled" style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 偵測目前是關閉的（config 的 abnormal.enabled）</span>
             <span v-if="failed" style="color:#dc3545;"><i class="fa fa-triangle-exclamation"></i> 載入失敗</span>
+            <div v-if="data && data.geo" style="margin-top:4px;">
+                來源 IP 前面的國旗是這個 IP 的「註冊國家」（用五大區域網路註冊機構公開的分配資料對照，不是實際所在地，內網位址不顯示）。
+                <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}（IPv4 {{ data.geo.v4.toLocaleString() }} 段、IPv6 {{ data.geo.v6.toLocaleString() }} 段）。</span>
+                <span v-else style="color:#b26a00;">目前沒有 IP 國家資料，請按右邊的「更新」。</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" :disabled="data.geo.running" v-on:click="vm_geoUpdate()">
+                    <i class="fa" :class="data.geo.running ? 'fa-spinner fa-spin' : 'fa-rotate'"></i> {{ data.geo.running ? '更新中…' : '更新' }}
+                </button>
+                <span v-if="data.geo.error" style="color:#dc3545;">上次更新失敗：{{ data.geo.error }}</span>
+            </div>
         </div>
 
         <div v-if="!loaded" style="color:#888; padding:20px 0;">載入中…</div>
@@ -133,6 +195,7 @@
                                 <span v-if="vm_isNew(ev)" class="badge bg-danger" style="margin-left:4px;">新</span>
                             </td>
                             <td style="font-family:monospace; font-size:13px; white-space:nowrap;">
+                                <img v-if="data.countries && data.countries[ev.ip]" :src="vm_flag(data.countries[ev.ip])" :title="vm_country(data.countries[ev.ip]) + '（' + data.countries[ev.ip] + '）'" :alt="data.countries[ev.ip]" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'">
                                 {{ ev.ip }}
                                 <span v-if="ev.suspicious" class="badge bg-danger" title="路徑像是在探測（.php、.env、wp-admin…）" style="margin-left:4px;">可疑</span>
                                 <span v-if="ev.kind === 'login'" class="badge" :class="ev.locked ? 'bg-danger' : 'bg-warning text-dark'" style="margin-left:4px; font-family:sans-serif;">管理者登入失敗</span>
