@@ -91,7 +91,8 @@ namespace WhatSearch.Utility
             if (_productVersion == null)
             {
                 FileVersionInfo fi = FileVersionInfo.GetVersionInfo(Process.GetCurrentProcess().MainModule.FileName);
-                _productVersion = fi.FileVersion.ToString();
+                // 版號只用 3 段（主.次.修）；.NET 會自動補上第 4 段 .0，這裡不顯示
+                _productVersion = fi.FileMajorPart + "." + fi.FileMinorPart + "." + fi.FileBuildPart;
             }
             return "Uni2Share " + _productVersion;
         }
