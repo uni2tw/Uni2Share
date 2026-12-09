@@ -1046,6 +1046,7 @@
             <div style="flex-grow:1; overflow:hidden; margin-right:10px;">
                 <div class="np-scroll" v-drag-scroll="nowPlaying.id">{{ nowPlaying.title }}</div>
                 <div v-if="resumeHint" style="font-size:11px; color:#8fd19e;">被其他 App 打斷了，點一下播放鍵繼續</div>
+                <div v-if="audioRetryHint" style="font-size:11px; color:#ffd54f;">{{ audioRetryHint }}</div>
                 <div v-if="nowPlaying.artist || nowPlaying.album || nowPlaying.format" class="np-scroll" v-drag-scroll="nowPlaying.id" style="font-size:11px; color:#aaa;">{{ formatArtistAlbum(nowPlaying) }}<span v-if="nowPlaying.format" :style="{color: nowPlaying.format === 'FLAC 原檔' ? '#e0b45c' : '#8fd19e'}">{{ (nowPlaying.artist || nowPlaying.album) ? ' · ' : '' }}{{ nowPlaying.format }}</span></div>
             </div>
             <div style="white-space:nowrap; font-size:12px;">{{ formatTime(seekingTime !== null ? seekingTime : nowPlaying.currentTime) }} / {{ formatTime(nowPlaying.duration) }}</div>
@@ -1712,6 +1713,8 @@
                     audioLastPauseAt: 0,
                     lastHiddenAt: 0,
                     resumeHint: false,
+                    audioRetry: null,
+                    audioRetryHint: '',
                     playToken: 0,
                     audioGraphFailed: false,
                     discGroups: null,
@@ -4150,6 +4153,115 @@
                         this.vm_changeFolder(this.musicFolder.tracks[0].item);
                     }
                 },
+                // ---- 音樂載入失敗的處理 ----
+                // 先探測伺服器：連不上或 5xx（多半是進版中）就每隔幾秒重試，伺服器回來後從原本位置接續播放；
+                // 401/403 走登入檢查；其他（檔案不存在、播不出來）直接提示，不重試
+                vm_audioError: function () {
+                    let a = window.audio;
+                    if (!a) {
+                        return;
+                    }
+                    let st = this.audioRetry;
+                    if (st && st.token !== this.playToken) {
+                        this.vm_audioRetryClear(st);
+                        st = null;
+                    }
+                    if (st && st.busy) {
+                        return;
+                    }
+                    if (!st) {
+                        this.audioRetry = { token: this.playToken, url: a.currentSrc || a.src, resumeAt: a.currentTime || 0, attempt: 0, okReloads: 0, busy: false, timer: null };
+                        // 要用 Vue 包過的物件（this.audioRetry 取回來的那個），之後 === 比對才會相等
+                        st = this.audioRetry;
+                    }
+                    st.busy = true;
+                    this.vm_audioProbe(st);
+                },
+                vm_audioRetryClear: function (st) {
+                    if (!st || this.audioRetry !== st) {
+                        return;
+                    }
+                    if (st.timer) {
+                        clearTimeout(st.timer);
+                    }
+                    this.audioRetry = null;
+                    this.audioRetryHint = '';
+                },
+                vm_audioProbe: function (st) {
+                    let self = this;
+                    let delays = [2, 3, 5, 8, 10, 15, 15, 15, 15, 15, 15, 15, 15];
+                    let alive = () => self.audioRetry === st && self.playToken === st.token && self.audioIntent === 'play';
+                    fetch(st.url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' }).then(res => {
+                        try { if (res.body && res.body.cancel) { res.body.cancel(); } } catch (e) { }
+                        return res.status;
+                    }).catch(() => 0).then(status => {
+                        if (!alive()) {
+                            self.vm_audioRetryClear(st);
+                            return;
+                        }
+                        if (status === 401 || status === 403) {
+                            self.vm_audioRetryClear(st);
+                            self.vm_audioFailed();
+                            return;
+                        }
+                        // 連不上（0）或代理回 502/503/504 才算「伺服器暫時不可用」；其他狀態（含程式回的 500，例如檔案不見了）不重試
+                        if (status !== 0 && status !== 502 && status !== 503 && status !== 504) {
+                            // 伺服器正常：先重新載入一次，還是播不出來才提示
+                            if (status >= 200 && status < 300 && st.okReloads < 1) {
+                                st.okReloads++;
+                                self.vm_audioReload(st);
+                            } else {
+                                self.vm_audioRetryClear(st);
+                                self.vm_audioFailed();
+                            }
+                            return;
+                        }
+                        if (st.attempt >= delays.length) {
+                            self.vm_audioRetryClear(st);
+                            alert('伺服器暫時無法連線，請稍後再試');
+                            return;
+                        }
+                        let delay = delays[st.attempt++];
+                        self.audioRetryHint = '伺服器暫時無法連線，' + delay + ' 秒後重試（' + st.attempt + '/' + delays.length + '）';
+                        st.timer = setTimeout(() => {
+                            st.timer = null;
+                            if (!alive()) {
+                                self.vm_audioRetryClear(st);
+                                return;
+                            }
+                            self.vm_audioProbe(st);
+                        }, delay * 1000);
+                    });
+                },
+                vm_audioReload: function (st) {
+                    let a = window.audio;
+                    st.busy = false;
+                    this.audioRetryHint = '';
+                    let pos = st.resumeAt;
+                    a.addEventListener('loadedmetadata', function () {
+                        if (pos > 1) {
+                            try { a.currentTime = pos; } catch (e) { }
+                        }
+                    }, { once: true });
+                    a.src = st.url;
+                    let p = a.play();
+                    if (p && p.catch) {
+                        p.catch(() => { });
+                    }
+                },
+                vm_audioFailed: function () {
+                    let self = this;
+                    api.info().then(res => {
+                        self.isLoggedIn = !!res.data.name;
+                        if (self.isLoggedIn === false) {
+                            self.redirectToLogin(self.nowPlaying.id);
+                        } else {
+                            alert('無法播放此檔案');
+                        }
+                    }).catch(() => {
+                        alert('無法播放此檔案');
+                    });
+                },
                 vm_audioPause: function () {
                     let a = window.audio;
                     if (!a) {
@@ -4158,6 +4270,7 @@
                     this.audioIntent = 'pause';
                     this.audioInterruptedAt = 0;
                     this.resumeHint = false;
+                    this.vm_audioRetryClear(this.audioRetry);
                     let token = ++this.pauseToken;
                     if (this.gainNode && this.audioCtx && this.audioCtx.state === 'running') {
                         let g = this.gainNode.gain;
@@ -4179,6 +4292,10 @@
                     }
                     this.audioIntent = 'play';
                     this.pauseToken++;
+                    if (a.error && !this.audioRetry) {
+                        this.vm_audioError();
+                        return;
+                    }
                     if (this.gainNode && this.audioCtx) {
                         let g = this.gainNode.gain;
                         g.cancelScheduledValues(this.audioCtx.currentTime);
@@ -5756,15 +5873,13 @@
                             }
                         });
                         window.audio.addEventListener('error', t => {
-                            console.log('audio error, checking login state', t);
-                            api.info().then(res => {
-                                self.isLoggedIn = !!res.data.name;
-                                if (self.isLoggedIn === false) {
-                                    self.redirectToLogin(self.nowPlaying.id);
-                                } else {
-                                    alert('無法播放此檔案');
-                                }
-                            });
+                            console.log('audio error', t);
+                            self.vm_audioError();
+                        });
+                        window.audio.addEventListener('playing', t => {
+                            if (self.audioRetry) {
+                                self.vm_audioRetryClear(self.audioRetry);
+                            }
                         });
                         window.audio.addEventListener('ended', t=> {
                             console.log('track ended');
@@ -5813,6 +5928,7 @@
                     this.audioIntent = 'play';
                     this.audioInterruptedAt = 0;
                     this.resumeHint = false;
+                    this.vm_audioRetryClear(this.audioRetry);
                     this.pauseToken++;
                     let playToken = ++this.playToken;
                     this.vm_applyTrackGain(id);
@@ -5826,7 +5942,8 @@
                         }).catch(function(e) {
                             // 還在載入時換歌（或暫停）會讓前一個 play() 以 AbortError 結束，那不是播放失敗；
                             // 也不理會已經被新的播放要求取代的舊要求。只有瀏覽器真的不讓播（例如 Safari 的自動播放限制）才開新頁
-                            if ((e && e.name === 'AbortError') || self.playToken !== playToken) {
+                            // 載入失敗（NotSupportedError，例如伺服器暫時連不上）交給 error 事件處理（會自動重試），不要開新頁
+                            if ((e && (e.name === 'AbortError' || e.name === 'NotSupportedError')) || self.playToken !== playToken) {
                                 return;
                             }
                             window.open(audioURL, '_blank');
