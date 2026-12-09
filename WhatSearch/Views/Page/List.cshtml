@@ -275,6 +275,12 @@
                      0 0 4px rgba(0, 0, 0, 0.9);
     }
 
+    /* 字幕貼畫面啟用時（JS 設定 data-cuefit 與 --cue-fs）：字級 = 影片高度 5%，行高固定，才能依行數把字幕底緣對齊畫面下緣 */
+    video.player-video[data-cuefit]::cue {
+        font-size: var(--cue-fs);
+        line-height: 1.5;
+    }
+
     /* 音樂資料夾（專輯）版面的歌曲列 */
     .track-row {
         display: flex;
@@ -1060,6 +1066,10 @@
                     <span v-if="nowPlayingVideo.label" class="badge bg-success me-2">{{ nowPlayingVideo.label }}</span>{{ nowPlayingVideo.title }}
                 </div>
                 <div style="display:flex; align-items:center; flex:0 0 auto;">
+                    <label v-if="nowPlayingVideo.subtitles.length > 0 && subtitleIndex >= 0" style="font-size:12px; margin-right:8px; cursor:pointer; user-select:none; white-space:nowrap;"
+                        title="全螢幕時影片上下有黑邊，字幕改放進影片畫面內（取消則用瀏覽器預設位置）">
+                        <input type="checkbox" v-model="subtitleFit" v-on:change="vm_subtitleFitChanged()"> 字幕貼畫面
+                    </label>
                     <select v-if="nowPlayingVideo.subtitles.length > 0" class="form-select form-select-sm"
                         style="width:auto; max-width:130px; margin-right:8px;" title="字幕"
                         :value="subtitleIndex" v-on:change="vm_pickSubtitle($event.target.value)">
@@ -1091,7 +1101,7 @@
                     v-on:error="vm_videoError"
                     v-on:ended="vm_videoEnded">
                     <track v-for="s in nowPlayingVideo.subtitles" :key="nowPlayingVideo.id + s.url"
-                        kind="subtitles" :src="s.url" :srclang="s.srclang" :label="s.label">
+                        kind="subtitles" :src="s.url" :srclang="s.srclang" :label="s.label" v-on:load="vm_fitSubtitles()">
                 </video>
                 <div v-if="videoSlowHint && !nowPlayingVideo.error"
                         style="position:absolute; left:8px; right:8px; top:8px; z-index:5; background:rgba(0,0,0,0.8); color:#ffd54f; font-size:12px; line-height:1.5; padding:8px 30px 8px 10px; border-radius:6px;">
@@ -1718,6 +1728,7 @@
                     stallHintMs: 8000,
                     stallReportedAt: 0,
                     subtitleIndex: -1,
+                    subtitleFit: (function () { try { return window.localStorage.getItem('subtitleFit') !== '0'; } catch (e) { return true; } })(),
                     autoNext: true,
                     autoLoop: false,
                     seekingTime: null,
@@ -2275,6 +2286,8 @@
             },
             mounted: function() {
                 window.addEventListener("keydown", this.handleKeyDownEvent);
+                window.addEventListener("keydown", this.handleVideoSeekKey, true);
+                document.addEventListener("fullscreenchange", this.vm_fitSubtitles);
                 document.addEventListener("mousedown", this.handleDocumentDown, true);
                 document.addEventListener("touchstart", this.handleDocumentDown, true);
                 document.addEventListener("click", this.handleDocumentClick);
@@ -2334,6 +2347,8 @@
             },
             destroyed() {
                 window.removeEventListener("keydown", this.handleKeyDownEvent);
+                window.removeEventListener("keydown", this.handleVideoSeekKey, true);
+                document.removeEventListener("fullscreenchange", this.vm_fitSubtitles);
                 document.removeEventListener("mousedown", this.handleDocumentDown, true);
                 document.removeEventListener("touchstart", this.handleDocumentDown, true);
                 document.removeEventListener("click", this.handleDocumentClick);
@@ -4905,6 +4920,88 @@
                         });
                     }
                 },
+                // 字幕貼畫面：全螢幕時影片畫面上下有黑邊，瀏覽器會把字幕放在整個視窗最底（落在黑邊裡），
+                // 這裡依影片實際畫面的位置重算每條字幕的 line（百分比），讓字幕落在畫面內靠下緣；
+                // 沒有上下黑邊、或使用者關閉開關時，還原成原本的設定
+                vm_fitSubtitles: function () {
+                    let v = this.$refs.videoEl;
+                    if (!v || !v.textTracks) {
+                        return;
+                    }
+                    let W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+                    let top = 0, ph = H, active = false, lineH = 0;
+                    if (this.subtitleFit && W > 0 && H > 0 && vw > 0 && vh > 0) {
+                        let scale = Math.min(W / vw, H / vh);
+                        ph = vh * scale;
+                        top = (H - ph) / 2;
+                        active = top > 12;
+                    }
+                    if (active) {
+                        let fs = H * 0.05;
+                        lineH = fs * 1.5;
+                        v.style.setProperty('--cue-fs', fs + 'px');
+                        v.setAttribute('data-cuefit', '1');
+                    } else {
+                        v.style.removeProperty('--cue-fs');
+                        v.removeAttribute('data-cuefit');
+                    }
+                    for (let i = 0; i < v.textTracks.length; i++) {
+                        let cues = v.textTracks[i].cues;
+                        if (!cues) {
+                            continue;
+                        }
+                        for (let j = 0; j < cues.length; j++) {
+                            let cue = cues[j];
+                            if (!cue._fitOrig) {
+                                cue._fitOrig = { line: cue.line, snap: cue.snapToLines };
+                            }
+                            let o = cue._fitOrig;
+                            try {
+                                if (!active) {
+                                    cue.snapToLines = o.snap;
+                                    cue.line = o.line;
+                                } else if (o.line === 'auto') {
+                                    // 底部字幕：line 是字幕框的上緣，所以依行數往上推，讓底緣落在畫面下緣往上 5%
+                                    let n = String(cue.text || '').replace(/<[^>]+>/g, '').split('\n').length;
+                                    cue.snapToLines = false;
+                                    cue.line = Math.max(top, top + ph * 0.95 - n * lineH) / H * 100;
+                                } else if (!o.snap && typeof o.line === 'number') {
+                                    // 置頂／置中字幕：百分比改成相對於影片畫面
+                                    cue.line = (top + o.line / 100 * ph) / H * 100;
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                    if (!v._fitHooked && window.ResizeObserver) {
+                        v._fitHooked = true;
+                        new ResizeObserver(() => { this.vm_fitSubtitles(); }).observe(v);
+                    }
+                },
+                vm_subtitleFitChanged: function () {
+                    try { window.localStorage.setItem('subtitleFit', this.subtitleFit ? '1' : '0'); } catch (e) { }
+                    this.vm_fitSubtitles();
+                },
+                // 焦點在 video 上時，左右鍵統一前後 10 秒（擋掉瀏覽器原生的秒數，各瀏覽器不一致）
+                handleVideoSeekKey: function (evt) {
+                    if (!this.nowPlayingVideo.id || (evt.keyCode != 37 && evt.keyCode != 39)) {
+                        return;
+                    }
+                    if (evt.ctrlKey || evt.altKey || evt.metaKey || evt.shiftKey) {
+                        return;
+                    }
+                    let v = this.$refs.videoEl;
+                    if (!v || evt.target !== v) {
+                        return;
+                    }
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    let d = v.duration;
+                    if (evt.keyCode == 37) {
+                        v.currentTime = Math.max(0, v.currentTime - 10);
+                    } else {
+                        v.currentTime = isFinite(d) ? Math.min(d, v.currentTime + 10) : v.currentTime + 10;
+                    }
+                },
                 // 疊層上的字幕下拉選單：-1 = 關閉
                 vm_pickSubtitle: function (value) {
                     let idx = parseInt(value, 10);
@@ -4916,6 +5013,7 @@
                         v.textTracks[i].mode = (i === idx) ? 'showing' : 'disabled';
                     }
                     this.subtitleIndex = idx;
+                    this.vm_fitSubtitles();
                     let sub = this.nowPlayingVideo.subtitles[idx];
                     try {
                         window.localStorage.setItem('subtitlePref', (idx === -1 || !sub) ? '__off' : sub.label);
@@ -4925,6 +5023,7 @@
                     let v = evt.target;
                     v.playbackRate = this.videoRate;
                     this.vm_applySubtitleTracks(v);
+                    this.vm_fitSubtitles();
                     let p = this.videoProgress[this.nowPlayingVideo.id];
                     if (p && !p.w && p.t > 5 && p.t < v.duration - 5) {
                         v.currentTime = p.t;
