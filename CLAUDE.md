@@ -19,7 +19,8 @@
    - 上一個分支還有未 commit 的變更時，不要開新分支，先請使用者 commit。
 3. 修改時一併更新：
    - `WhatSearch/WhatSearch.csproj` 的 `<Version>`
-   - `README.md` 在版本紀錄最上方加一條（`**標題（X.Y.Z）**：說明`）
+   - `CHANGELOG.md` 在最上方（`## X.Y` 區塊的第一條）加一條（`- **X.Y.Z**：說明`，一兩行；新的次版號就新增 `## X.Y` 區塊）
+   - 功能的行為或設定真的有變時，才同步改 `docs/功能細節.md`（詳細說明）與 `README.md`（只放專案介紹與總覽，不寫版本紀錄）；README 同時是站內 `/about` 頁，連結請用 GitHub 完整網址
 4. **不直接 commit 到 `main`**，也不 force push。
 5. 使用者說「commit X.Y.Z 然後 push」才 commit 並 push：
    - commit 訊息第一行 `X.Y.Z 簡短說明`，結尾加上
