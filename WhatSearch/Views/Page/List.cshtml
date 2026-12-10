@@ -5071,6 +5071,10 @@
                         v.style.removeProperty('--cue-fs');
                         v.removeAttribute('data-cuefit');
                     }
+                    // 舊版 Chrome（≤109，沒有 lineAlign）實測會把 line 當成字幕框的「中心」，
+                    // 新版則是框的上緣；中心對齊時要把位置再往下挪半個框高
+                    let ua = /Chrome\/(\d+)/.exec(navigator.userAgent);
+                    let centerAnchor = !!(ua && parseInt(ua[1], 10) <= 109 && !('lineAlign' in VTTCue.prototype));
                     for (let i = 0; i < v.textTracks.length; i++) {
                         let cues = v.textTracks[i].cues;
                         if (!cues) {
@@ -5090,10 +5094,12 @@
                                     // 底部字幕：line 是字幕框的上緣，所以依行數往上推，讓底緣落在畫面下緣往上 5%
                                     let n = String(cue.text || '').replace(/<[^>]+>/g, '').split('\n').length;
                                     cue.snapToLines = false;
-                                    cue.line = Math.max(top, top + ph * 0.95 - n * lineH) / H * 100;
+                                    let boxTop = Math.max(top, top + ph * 0.95 - n * lineH);
+                                    cue.line = (boxTop + (centerAnchor ? n * lineH / 2 : 0)) / H * 100;
                                 } else if (!o.snap && typeof o.line === 'number') {
                                     // 置頂／置中字幕：百分比改成相對於影片畫面
-                                    cue.line = (top + o.line / 100 * ph) / H * 100;
+                                    let n2 = String(cue.text || '').replace(/<[^>]+>/g, '').split('\n').length;
+                                    cue.line = (top + o.line / 100 * ph + (centerAnchor ? n2 * lineH / 2 : 0)) / H * 100;
                                 }
                             } catch (e) { }
                         }
