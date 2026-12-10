@@ -4362,7 +4362,8 @@
                 vm_loadPins: function () {
                     api.pins().then(res => {
                         let map = {};
-                        (res.data.ids || []).forEach(id => { map[id] = true; });
+                        // 值是「第幾個置頂的」（從 1 開始，數字越大越晚置頂），排序時後置頂的排前面
+                        (res.data.ids || []).forEach((id, i) => { map[id] = i + 1; });
                         this.pinMap = map;
                         if (res.data.max) { this.pinMax = res.data.max; }
                     }).catch(err => {
@@ -4375,7 +4376,7 @@
                         return list;
                     }
                     let isPinned = t => t.type === 'folder' && !!this.pinMap[t.id];
-                    let pinned = list.filter(isPinned);
+                    let pinned = list.filter(isPinned).sort((a, b) => this.pinMap[b.id] - this.pinMap[a.id]);
                     return pinned.length === 0 ? list : pinned.concat(list.filter(t => !isPinned(t)));
                 },
                 vm_canPin: function (item) {
@@ -4394,7 +4395,7 @@
                     }
                     let set = (on) => {
                         let m = Object.assign({}, this.pinMap);
-                        if (on) { m[id] = true; } else { delete m[id]; }
+                        if (on) { m[id] = Math.max(0, ...Object.values(m)) + 1; } else { delete m[id]; }
                         this.pinMap = m;
                     };
                     set(want);
