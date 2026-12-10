@@ -5029,6 +5029,24 @@
                     if (!v._subtitleHooked) {
                         v._subtitleHooked = true;
                         tracks.addEventListener('change', () => {
+                            // 瀏覽器可能依語言偏好自動多開一軌（例如繁、簡同時顯示）：只留我們選的那一軌，其餘關掉
+                            let showing = [];
+                            for (let i = 0; i < tracks.length; i++) {
+                                if (tracks[i].mode === 'showing') {
+                                    showing.push(i);
+                                }
+                            }
+                            if (showing.length > 1) {
+                                let keep = showing.indexOf(this.subtitleIndex) !== -1 ? this.subtitleIndex : showing[0];
+                                this.subtitleIgnoreUntil = Date.now() + 800;
+                                for (let i = 0; i < tracks.length; i++) {
+                                    if (i !== keep && tracks[i].mode === 'showing') {
+                                        tracks[i].mode = 'disabled';
+                                    }
+                                }
+                                this.subtitleIndex = keep;
+                                return;
+                            }
                             if (Date.now() < this.subtitleIgnoreUntil) {
                                 return;
                             }
