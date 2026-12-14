@@ -87,3 +87,4 @@
 - 程式以 [MIT 授權](https://github.com/uni2tw/Uni2Share/blob/main/LICENSE) 釋出。
 - IP 對照國家使用 [IP Geolocation by DB-IP](https://db-ip.com)（CC BY 4.0，經由 ip-location-db 取得）。
 - 國旗圖片來自 [flag-icons](https://github.com/lipis/flag-icons)（MIT）。
+- 電影封面搜尋使用 [TMDB](https://www.themoviedb.org) 的 API（選用，需自備 API Key）：This product uses the TMDB API but is not endorsed or certified by TMDB.

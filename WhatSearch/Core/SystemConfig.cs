@@ -43,6 +43,10 @@ namespace WhatSearch.Core
         [JsonPropertyName("rating")]
         public RatingConfig Rating { get; set; } = new RatingConfig();
 
+        /// <summary>找封面用的外部資料庫設定（目前只有電影用的 TMDB）；沒寫就不啟用電影自動找圖</summary>
+        [JsonPropertyName("cover")]
+        public CoverConfig Cover { get; set; } = new CoverConfig();
+
         /// <summary>音量平衡（我的最愛單曲）的設定；沒寫就用預設值</summary>
         [JsonPropertyName("loudness")]
         public LoudnessConfig Loudness { get; set; } = new LoudnessConfig();
@@ -128,6 +132,22 @@ namespace WhatSearch.Core
             if (result.Abnormal.TrustedProxies == null)
             {
                 result.Abnormal.TrustedProxies = new List<string>();
+            }
+            if (result.Cover == null)
+            {
+                result.Cover = new CoverConfig();
+            }
+            if (result.Cover.Tmdb == null)
+            {
+                result.Cover.Tmdb = new TmdbConfig();
+            }
+            if (result.Rating.Movies == null)
+            {
+                result.Rating.Movies = new RatingMovieConfig();
+            }
+            if (result.Rating.Movies.Shares == null)
+            {
+                result.Rating.Movies.Shares = new List<string>();
             }
             if (result.Rating.Albums == null)
             {
@@ -231,6 +251,43 @@ namespace WhatSearch.Core
         /// <summary>音樂專輯評分：在這些分享根底下，專輯頁（資料夾裡有 2 首以上音樂，或多片裝）可以評分；空代表不啟用</summary>
         [JsonPropertyName("albums")]
         public RatingAlbumConfig Albums { get; set; } = new RatingAlbumConfig();
+        /// <summary>電影資料夾（只有封面與改圖，沒有動畫的評分等功能）</summary>
+        [JsonPropertyName("movies")]
+        public RatingMovieConfig Movies { get; set; } = new RatingMovieConfig();
+    }
+
+    /// <summary>
+    /// 電影資料夾的設定。電影不是動畫：不會有動畫的評分、相關作品、標記無法播放等功能，
+    /// 目前只有「封面與改圖」（管理者）。名單裡的分享根名稱不可以同時出現在動畫的 shares 裡（同時出現時以動畫為準）。
+    /// </summary>
+    public class RatingMovieConfig
+    {
+        /// <summary>電影分享根的名稱（config 裡 folders 的 title），例如 ["Movie"]；空代表不啟用</summary>
+        [JsonPropertyName("shares")]
+        public List<string> Shares { get; set; } = new List<string>();
+        /// <summary>電影資料夾位在分享根底下第幾層：Movie\\1997\\鐵達尼號 為 2</summary>
+        [JsonPropertyName("depth")]
+        public int Depth { get; set; } = 2;
+        /// <summary>自動找圖的來源；目前只支援 "tmdb"，沒寫就不自動找圖（仍可貼圖片或圖片網址）</summary>
+        [JsonPropertyName("coverSource")]
+        public string CoverSource { get; set; }
+    }
+
+    public class CoverConfig
+    {
+        [JsonPropertyName("tmdb")]
+        public TmdbConfig Tmdb { get; set; } = new TmdbConfig();
+    }
+
+    /// <summary>TMDB（The Movie Database）：電影封面的搜尋來源，需要自己申請免費的 API Key（v3）</summary>
+    public class TmdbConfig
+    {
+        /// <summary>TMDB 帳號的「API Key」（v3，一串 32 碼的英數字）；不要用「API Read Access Token」</summary>
+        [JsonPropertyName("apiKey")]
+        public string ApiKey { get; set; }
+        /// <summary>片名語言，預設繁體中文</summary>
+        [JsonPropertyName("language")]
+        public string Language { get; set; } = "zh-TW";
     }
 
     public class RatingAlbumConfig

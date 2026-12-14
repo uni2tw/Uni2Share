@@ -196,6 +196,13 @@ namespace WhatSearch.WebAPIs
                     UnplayableInfo mark = unplayableService.Get(animeInfo.Key);
                     currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time };
                 }
+                else if (User.IsInRole("Admin") && ratingService.IsMovieFolder(folderPath))
+                {
+                    // 電影資料夾：只給管理者，目前只有封面與改圖；name 維持資料夾名稱（麵包屑、標題照舊），keyword 是搜尋框的預設文字（片名＋年份），沒有評分
+                    DirectoryInfo movieDir = new DirectoryInfo(folderPath);
+                    MovieNameParser.Parse(movieDir.Name, movieDir.Parent == null ? null : movieDir.Parent.Name, out string movieTitle, out int? movieYear);
+                    currentRating = new { id = model.p, name = movieDir.Name, keyword = MovieNameParser.BuildKeyword(movieTitle, movieYear), rating = (double?)null, kind = "movie", unplayable = false, unplayable_by = (string)null, unplayable_time = (long?)null };
+                }
                 else if (ratingService.IsAlbumShare(folderPath) && (discs != null || items.Count(t => t.Type == Helper.ConstStrings.Music) >= 2))
                 {
                     // 專輯頁（2 首以上音樂，或多片裝的母資料夾）：最上方顯示「我的評分」
@@ -607,10 +614,26 @@ namespace WhatSearch.WebAPIs
             }
             try
             {
-                // 動畫資料夾搜動畫來源；專輯頁搜音樂來源（專輯名稱＋演出者）
-                CoverSearchResult result = ratingService.IsRateable(folderPath)
-                    ? await Ioc.Get<ICoverSearchService>().SearchAsync(keyword)
-                    : await Ioc.Get<ICoverSearchService>().SearchAlbumAsync(keyword, artistName);
+                // 三種資料夾各走各的來源，互不混用：動畫搜動畫站；電影只搜 TMDB；專輯頁搜音樂來源（專輯名稱＋演出者）
+                CoverSearchResult result;
+                if (ratingService.IsRateable(folderPath))
+                {
+                    result = await Ioc.Get<ICoverSearchService>().SearchAsync(keyword);
+                }
+                else if (ratingService.IsMovieFolder(folderPath))
+                {
+                    string coverSource = Ioc.GetConfig().Rating.Movies.CoverSource;
+                    if (string.Equals(coverSource, "tmdb", StringComparison.OrdinalIgnoreCase) == false)
+                    {
+                        return BadRequest("這個電影資料夾還沒設定自動找圖（rating.movies.coverSource 要寫 tmdb）；也可以改用貼上圖片或圖片網址");
+                    }
+                    MovieNameParser.ParseKeyword(keyword, out string movieTitle, out int? movieYear);
+                    result = await Ioc.Get<ICoverSearchService>().SearchMovieAsync(movieTitle, movieYear);
+                }
+                else
+                {
+                    result = await Ioc.Get<ICoverSearchService>().SearchAlbumAsync(keyword, artistName);
+                }
                 return Ok(new
                 {
                     items = result.Items.Select(t => new { title = t.Title, sub_title = t.SubTitle, year = t.Year, format = t.Format, source = t.Source, thumb = t.Thumb, image = t.Image }),
@@ -1593,10 +1616,10 @@ namespace WhatSearch.WebAPIs
         }
 
         // 專輯頁：位在啟用專輯評分的分享根底下，而且資料夾裡有 2 首以上音樂（或是多片裝的母資料夾）
-        /// <summary>可以搜尋／更換封面的資料夾：動畫（可評分）或專輯頁</summary>
+        /// <summary>可以搜尋／更換封面的資料夾：動畫（可評分）、電影資料夾或專輯頁</summary>
         bool IsCoverFolder(string folderId, string folderPath)
         {
-            return ratingService.IsRateable(folderPath) || IsAlbumFolder(folderId, folderPath);
+            return ratingService.IsRateable(folderPath) || ratingService.IsMovieFolder(folderPath) || IsAlbumFolder(folderId, folderPath);
         }
 
         bool IsAlbumFolder(string folderId, string folderPath)

@@ -23,6 +23,8 @@ namespace WhatSearch.Services
         RatingInfo Resolve(string folderName, string user);
         /// <summary>設定這位使用者的評分（0 = 未評分），key 為 Resolve 回傳的 Key</summary>
         void Set(string key, double rating, string user);
+        /// <summary>這個資料夾是電影資料夾（在 rating.movies 設定的分享根與層數）；同時是動畫資料夾時一律算動畫（回傳 false）</summary>
+        bool IsMovieFolder(string folderFullPath);
         /// <summary>這個資料夾位在啟用專輯評分的分享根底下，而且不是分享根本身、也不是專輯裡的光碟或附屬資料夾（Disc 1、Scans…）；還要由呼叫端確認它是專輯</summary>
         bool IsAlbumShare(string folderFullPath);
         /// <summary>專輯名稱 → 評分用的名稱與評分（key 加 album| 前綴，與動畫分開）；沒有評分為 null</summary>
@@ -179,6 +181,32 @@ namespace WhatSearch.Services
             // parts[0] 是分享根的名稱；其下第 N 層才是動畫（Anime/2026-4/作品 = 第 2 層）
             bool shareMatch = rc.Shares.Any(s => string.Equals(s, parts[0], StringComparison.OrdinalIgnoreCase));
             return shareMatch && parts.Length - 1 == Math.Max(1, rc.Depth);
+        }
+
+        public bool IsMovieFolder(string folderFullPath)
+        {
+            var mc = config.Rating == null ? null : config.Rating.Movies;
+            if (mc == null || mc.Shares == null || mc.Shares.Count == 0 || string.IsNullOrEmpty(folderFullPath))
+            {
+                return false;
+            }
+            string rel;
+            if (PathUtility.TryGetRelPath(folderFullPath, out rel) == false)
+            {
+                return false;
+            }
+            string[] parts = rel.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+            {
+                return false;
+            }
+            // 動畫優先：同一個分享根兩邊都寫了，一律當動畫，電影不會用到動畫的設定、動畫也不會走電影的來源
+            if (config.Rating.Shares != null && config.Rating.Shares.Any(s => string.Equals(s, parts[0], StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+            bool shareMatch = mc.Shares.Any(s => string.Equals(s, parts[0], StringComparison.OrdinalIgnoreCase));
+            return shareMatch && parts.Length - 1 == Math.Max(1, mc.Depth);
         }
 
         public void Apply(FileInfoView view, string folderFullPath, string user)
