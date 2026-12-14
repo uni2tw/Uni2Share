@@ -625,6 +625,27 @@
         line-height: 1.15;
     }
     .ep-magnet small { font-size: 0.65rem; font-weight: normal; }
+    /* 下載明細的開關：有任務紀錄才出現，平常淡淡的，點了才展開下方明細；有失敗的任務時右上角有紅點 */
+    .ep-info {
+        min-width: 44px;
+        opacity: 0.55;
+        border: 1px solid #ccd;
+        color: #678;
+        background: transparent;
+    }
+    .ep-info:hover, .ep-info.ep-info-on { opacity: 1; }
+    .ep-info-dot {
+        position: absolute;
+        top: 4px;
+        right: 5px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #d33;
+    }
+    /* 新集數下載完成後短暫標出來 */
+    .ep-flash { animation: ep-flash-glow 1s ease-in-out 4; }
+    @@keyframes ep-flash-glow { 50% { box-shadow: 0 0 0 4px rgba(34, 139, 34, 0.75); } }
     .ep-magnet-wait { animation: ep-magnet-pulse 1.4s ease-in-out infinite; }
     @@keyframes ep-magnet-pulse { 50% { opacity: 0.45; } }
     .magnet-jobs { margin-top: 10px; font-size: 13px; }
@@ -816,8 +837,8 @@
                 </div>
             </div>
             <div class="ep-grid">
-                <button v-for="ep in videoFolder.episodes" :key="ep.item.id" type="button" class="ep-btn btn"
-                    :class="[vm_epClass(ep), {'ep-selected': ep.item.selected}]"
+                <button v-for="ep in videoFolder.episodes" :key="ep.item.id" type="button" class="ep-btn btn" :data-ep-id="ep.item.id"
+                    :class="[vm_epClass(ep), {'ep-selected': ep.item.selected, 'ep-flash': epFlashId === ep.item.id}]"
                     :style="vm_epStyle(ep)"
                     v-on:click="vm_changeFolder(ep.item)">
                     {{ ep.label }}<i v-if="vm_epState(ep.item.id) === 'watched'" class="fa fa-check ep-mark"></i><span v-if="ep.item.news_kind" class="ep-new">新</span>
@@ -826,8 +847,9 @@
                     <span>{{ t.label }}</span><small>{{ t.text }}</small>
                 </div>
                 <button v-if="canAddMagnet" type="button" class="ep-btn btn ep-add" title="貼磁力連結下載新集數" v-on:click="vm_openMagnet()"><i class="fa fa-plus"></i></button>
+                <button v-if="canAddMagnet && magnetJobs.length" type="button" class="ep-btn btn ep-info" :class="{'ep-info-on': magnetInfoVisible}" :title="magnetInfoVisible ? '收起下載明細' : '顯示下載明細'" v-on:click="vm_toggleMagnetInfo()"><i class="fa fa-circle-info"></i><span v-if="magnetHasFailed" class="ep-info-dot"></span></button>
             </div>
-            <div v-if="canAddMagnet && magnetJobs.length" class="magnet-jobs">
+            <div v-if="canAddMagnet && magnetJobs.length && magnetInfoVisible" class="magnet-jobs">
                 <div v-for="j in magnetJobs.slice(0, 5)" :key="j.id" class="magnet-job">
                     <div style="display:flex; gap:8px; align-items:center;">
                         <div style="flex:1; min-width:0; word-break:break-all;">
@@ -1731,6 +1753,11 @@
                     currentRating: null,
                     magnetEdit: null,
                     magnetJobs: [],
+                    // 下載明細展開中的資料夾（評分的資料夾 id）；空字串代表收起。換資料夾就視為收起
+                    magnetInfoFor: '',
+                    // 剛下載完成的新集數（短暫標出來）
+                    epFlashId: '',
+                    magnetReloading: false,
                     albumNote: null,
                     noteOpen: false,
                     resumeId: '',
@@ -2259,6 +2286,13 @@
                 // 管理者在動畫資料夾（伺服器有啟用磁力下載）才有「+」入口與下載進度
                 canAddMagnet: function() {
                     return this.isAdmin && !!this.currentRating && this.currentRating.kind === 'anime' && !!this.currentRating.magnet;
+                },
+                magnetInfoVisible: function() {
+                    return !!this.magnetInfoFor && !!this.currentRating && this.magnetInfoFor === this.currentRating.id;
+                },
+                // 明細裡最近 5 筆有沒有失敗的（資訊鈕上的紅點）
+                magnetHasFailed: function() {
+                    return this.magnetJobs.slice(0, 5).some(j => j.state === 'failed');
                 },
                 // 集數格上「下載中」的示意格子：每個進行中的下載一格；集數是從 torrent 名稱猜的，只是示意
                 magnetTiles: function() {
@@ -3757,9 +3791,44 @@
                     let folderId = this.currentFolderId;
                     return api.magnetJobs(folderId).then(res => {
                         if (folderId === this.currentFolderId) {
-                            this.magnetJobs = res.data.jobs || [];
+                            // 原本進行中、這次變成完成的任務：自動重新載入，新集數直接出現
+                            let prevActive = new Set(this.magnetJobs.filter(j => this.vm_magnetActive(j)).map(j => j.id));
+                            let jobs = res.data.jobs || [];
+                            this.magnetJobs = jobs;
+                            let finished = jobs.filter(j => j.state === 'done' && prevActive.has(j.id) && j.moved && j.moved.length);
+                            if (finished.length) {
+                                this.vm_magnetAutoReload(finished);
+                            }
                         }
                     }).catch(() => { });
+                },
+                vm_toggleMagnetInfo: function () {
+                    let id = this.currentRating ? this.currentRating.id : '';
+                    this.magnetInfoFor = this.magnetInfoVisible ? '' : id;
+                },
+                // 下載完成後自動重新載入資料夾；這次只搬進 1 部影片、而且集數格多了剛好 1 集時，把那一集短暫標出來並捲到看得到的位置
+                vm_magnetAutoReload: function (finished) {
+                    if (this.magnetReloading || this.magnetEdit) {
+                        return;
+                    }
+                    let before = new Set((this.videoFolder ? this.videoFolder.episodes : []).map(e => e.item.id));
+                    let videos = 0;
+                    finished.forEach(j => { videos += j.moved.filter(f => /\.(mkv|mp4)$/i.test(f)).length; });
+                    this.magnetReloading = true;
+                    Promise.resolve(this.vm_getFolder(this.currentFolderId, false)).then(() => {
+                        let added = this.videoFolder ? this.videoFolder.episodes.filter(e => !before.has(e.item.id)) : [];
+                        if (videos === 1 && added.length === 1) {
+                            let id = added[0].item.id;
+                            this.epFlashId = id;
+                            this.$nextTick(() => {
+                                let el = document.querySelector('[data-ep-id="' + CSS.escape(id) + '"]');
+                                if (el) {
+                                    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                                }
+                            });
+                            window.setTimeout(() => { if (this.epFlashId === id) { this.epFlashId = ''; } }, 4500);
+                        }
+                    }).catch(() => { }).finally(() => { this.magnetReloading = false; });
                 },
                 vm_openMagnet: function () {
                     this.magnetEdit = { text: '', busy: false, error: '' };
