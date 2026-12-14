@@ -719,7 +719,7 @@
                 </div>
             </template>
         </div>
-        <div v-if="currentRating" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;">
+        <div v-if="currentRating && currentRating.kind !== 'movie'" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;">
             <span style="font-size:14px; color:#555;">我的評分</span>
             <span class="rating-open" v-on:click.stop="vm_openCurrentRating()">
                 <span class="rating-stars">
@@ -1485,11 +1485,12 @@
                 </div>
             </div>
             <form style="display:flex; gap:6px;" v-on:submit.prevent="vm_searchCover()">
-                <input type="text" class="form-control form-control-sm" v-model="coverEdit.keyword" maxlength="100" :placeholder="coverEdit.isAlbum ? '專輯名稱' : '作品名稱（中文查不到時改日文或英文）'" />
+                <input type="text" class="form-control form-control-sm" v-model="coverEdit.keyword" maxlength="100" :placeholder="coverEdit.isAlbum ? '專輯名稱' : (coverEdit.kind === 'movie' ? '片名（可加年份，例如 鐵達尼號 1997）' : '作品名稱（中文查不到時改日文或英文）')" />
                 <input v-if="coverEdit.isAlbum" type="text" class="form-control form-control-sm" v-model="coverEdit.artist" maxlength="100" placeholder="演出者（可留白）" />
                 <button type="submit" class="btn btn-sm btn-primary" style="white-space:nowrap;" :disabled="coverEdit.loading || coverEdit.saving"><i class="fa fa-search"></i> 搜尋</button>
             </form>
             <div v-if="coverEdit.isAlbum" style="font-size:12px; color:#888; margin:6px 0;">從 iTunes 與 MusicBrainz（Cover Art Archive）找專輯封面候選。選一張就會存成這個資料夾的 cover.jpg（已經有的會被覆蓋）。</div>
+            <div v-else-if="coverEdit.kind === 'movie'" style="font-size:12px; color:#888; margin:6px 0;">從 TMDB 找電影海報（片名後面加年份可以查得比較準）。選一張就會存成這個資料夾的 cover.jpg（已經有的會被覆蓋）。<br>This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
             <div v-else style="font-size:12px; color:#888; margin:6px 0;">從 AniList、Bangumi（中文名稱比較查得到）與 Kitsu 找候選圖。選一張就會存成這個資料夾的 cover.jpg（已經有的會被覆蓋）。</div>
             <div style="margin:8px 0 6px; padding:8px 10px; border:1px solid #ddd; border-radius:6px; background:#fcfcfc;">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
@@ -2183,7 +2184,7 @@
                 },
                 // 管理者在動畫資料夾裡可以更換封面
                 canEditCover: function() {
-                    return this.isAdmin && !!this.currentRating && (this.currentRating.kind === 'anime' || this.currentRating.kind === 'album');
+                    return this.isAdmin && !!this.currentRating && (this.currentRating.kind === 'anime' || this.currentRating.kind === 'album' || this.currentRating.kind === 'movie');
                 },
                 // 目前瀏覽的資料夾 id（麵包屑最後一層）；專輯的「收藏」就是收藏這個資料夾
                 currentFolderId: function() {
@@ -3617,8 +3618,8 @@
                     // 專輯頁用專輯標籤的專輯名稱與演出者當預設搜尋條件（沒有標籤就用資料夾名稱）
                     let isAlbum = this.currentRating.kind === 'album';
                     let mf = isAlbum ? this.musicFolder : null;
-                    let st = { folderId: this.currentRating.id, isAlbum: isAlbum,
-                        keyword: (mf && mf.title) || this.currentRating.name || '',
+                    let st = { folderId: this.currentRating.id, isAlbum: isAlbum, kind: this.currentRating.kind,
+                        keyword: (mf && mf.title) || this.currentRating.keyword || this.currentRating.name || '',
                         artist: mf && mf.artist && mf.artist !== '多位演出者' ? mf.artist : '',
                         loading: false, saving: false, searched: false, error: '', items: [],
                         current: '', currentSource: '', currentSize: '', currentLoading: true, warning: '' };

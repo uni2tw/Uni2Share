@@ -59,7 +59,13 @@ namespace WhatSearch.Services
         /// </summary>
         Task<CoverSearchResult> SearchAlbumAsync(string album, string artist);
 
-        /// <summary>這個網址是不是可以由伺服器下載的封面來源（只收 AniList、Bangumi、Kitsu、iTunes、Cover Art Archive 圖片網域的 https）</summary>
+        /// <summary>
+        /// 到 TMDB 搜尋電影海報（title 是片名、year 是年份，可為 null）。需要 config 的 cover.tmdb.apiKey；沒設定、key 無效或連不上會丟出 InvalidOperationException（訊息可直接顯示）。
+        /// 只給電影資料夾用，動畫與專輯不會走這裡。
+        /// </summary>
+        Task<CoverSearchResult> SearchMovieAsync(string title, int? year);
+
+        /// <summary>這個網址是不是可以由伺服器下載的封面來源（只收 AniList、Bangumi、Kitsu、iTunes、Cover Art Archive、TMDB 圖片網域的 https）</summary>
         bool IsAllowedImageUrl(string url);
 
         /// <summary>下載候選封面；只收 JPEG、最大 8 MB，不符合會丟出 InvalidOperationException（訊息可直接顯示）</summary>
@@ -812,6 +818,126 @@ namespace WhatSearch.Services
             return result;
         }
 
+        const string TmdbSearchUrl = "https://api.themoviedb.org/3/search/movie?include_adult=false";
+        const string TmdbThumbBase = "https://image.tmdb.org/t/p/w342";
+        const string TmdbImageBase = "https://image.tmdb.org/t/p/w780";
+
+        public async Task<CoverSearchResult> SearchMovieAsync(string title, int? year)
+        {
+            TmdbConfig tmdb = Ioc.GetConfig()?.Cover?.Tmdb;
+            string apiKey = tmdb == null ? null : tmdb.ApiKey;
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                throw new InvalidOperationException("還沒設定 TMDB 的 API Key（config.json 的 cover.tmdb.apiKey）");
+            }
+            string language = string.IsNullOrWhiteSpace(tmdb.Language) ? "zh-TW" : tmdb.Language.Trim();
+            string baseUrl = TmdbSearchUrl + "&language=" + Uri.EscapeDataString(language) + "&query=" + Uri.EscapeDataString(title ?? string.Empty);
+            CoverSearchResult result = new CoverSearchResult();
+            // 有年份先帶年份查；年份可能是資料夾名稱寫錯，查不到就不帶年份再查一次
+            List<CoverCandidate> found = year.HasValue ? await QueryTmdbAsync(baseUrl + "&year=" + year.Value, apiKey) : null;
+            if (found == null || found.Count == 0)
+            {
+                found = await QueryTmdbAsync(baseUrl, apiKey);
+            }
+
+            string nTitle = Normalize(title);
+            foreach (CoverCandidate c in found)
+            {
+                double s = nTitle.Length == 0 ? 0 : BestSimilarity(nTitle, c.Names);
+                if (year.HasValue && c.Year.HasValue && c.Year.Value == year.Value)
+                {
+                    s = Math.Min(1.0, s + 0.15);
+                }
+                c.Score = s;
+            }
+            List<CoverCandidate> sorted = found.OrderByDescending(c => c.Score).ToList();
+            if (sorted.Count > 0 && sorted[0].Score >= MinScore)
+            {
+                double cutoff = Math.Max(MinScore, sorted[0].Score * RelativeCutoff);
+                result.Items = sorted.Where((c, i) => i < MinKeep || c.Score >= cutoff).Take(MaxItems).ToList();
+            }
+            else if (sorted.Count > 0)
+            {
+                // 名稱都對不太上（例如資料夾是英文、TMDB 回中文片名）：照 TMDB 自己的排序列前幾筆，讓管理者自己挑
+                result.Items = found.Take(6).ToList();
+                result.Warnings.Add("沒有名稱很相近的結果，列出的是 TMDB 的前幾筆，請自己確認");
+            }
+            return result;
+        }
+
+        async Task<List<CoverCandidate>> QueryTmdbAsync(string url, string apiKey)
+        {
+            FetchResult res;
+            try
+            {
+                // API Key 只放在送出的網址裡，錯誤訊息與日誌都不帶網址
+                res = await FetchAsync("GET", url + "&api_key=" + Uri.EscapeDataString(apiKey.Trim()), "application/json");
+            }
+            catch (Exception ex)
+            {
+                throw ConnectError("TMDB", ex, "，請確認主機可以連到外網");
+            }
+            if (res.Status == 401)
+            {
+                throw new InvalidOperationException("TMDB 不接受這組 API Key（401），請確認 cover.tmdb.apiKey 填的是 v3 的「API Key」，不是「API Read Access Token」");
+            }
+            if (res.Status == 429)
+            {
+                throw new InvalidOperationException("TMDB 要求稍後再試，請等一下再搜尋");
+            }
+            if (res.IsSuccess == false)
+            {
+                throw new InvalidOperationException("TMDB 回應錯誤（" + res.Status + "）");
+            }
+            List<CoverCandidate> list = new List<CoverCandidate>();
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(res.Text))
+                {
+                    foreach (JsonElement m in doc.RootElement.GetProperty("results").EnumerateArray())
+                    {
+                        string poster = GetString(m, "poster_path");
+                        string name = GetString(m, "title");
+                        if (poster == null || name == null || poster.StartsWith("/") == false)
+                        {
+                            continue;
+                        }
+                        string image = TmdbImageBase + poster;
+                        string thumb = TmdbThumbBase + poster;
+                        if (IsAllowedImageUrl(image) == false)
+                        {
+                            continue;
+                        }
+                        string original = GetString(m, "original_title");
+                        string date = GetString(m, "release_date");
+                        int y;
+                        int? releaseYear = date != null && date.Length >= 4 && int.TryParse(date.Substring(0, 4), out y) ? y : (int?)null;
+                        List<string> names = new List<string> { name };
+                        if (original != null && original != name)
+                        {
+                            names.Add(original);
+                        }
+                        list.Add(new CoverCandidate
+                        {
+                            Title = name,
+                            SubTitle = original != null && original != name ? original : null,
+                            Year = releaseYear,
+                            Format = "電影",
+                            Source = "TMDB",
+                            Names = names,
+                            Thumb = IsAllowedImageUrl(thumb) ? thumb : image,
+                            Image = image
+                        });
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                throw new InvalidOperationException("TMDB 回傳的資料看不懂");
+            }
+            return list;
+        }
+
         async Task<string> GetJsonAsync(string url, string name)
         {
             try
@@ -985,6 +1111,7 @@ namespace WhatSearch.Services
                     || uri.Host.EndsWith(".kitsu.app", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.EndsWith(".kitsu.io", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.EndsWith(".mzstatic.com", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.Equals("image.tmdb.org", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.Equals("coverartarchive.org", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.Equals("archive.org", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.EndsWith(".archive.org", StringComparison.OrdinalIgnoreCase));
