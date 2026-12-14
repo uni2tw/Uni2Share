@@ -52,7 +52,8 @@ namespace WhatSearch.Middlewares
             {
                 return;
             }
-            activity.Seen(member, PlaybackLogMiddleware.DescribeDevice(req.Headers["User-Agent"]));
+            activity.Seen(member, PlaybackLogMiddleware.DescribeDevice(req.Headers["User-Agent"]),
+                ClientIpResolver.Resolve(context, Ioc.GetConfig().Abnormal?.TrustedProxies));
             if (isMedia)
             {
                 // /get/分享名/資料夾/檔名 → /分享名/資料夾/檔名

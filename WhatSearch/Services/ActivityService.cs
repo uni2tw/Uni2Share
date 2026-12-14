@@ -18,6 +18,9 @@ namespace WhatSearch.Services
         /// <summary>當時的裝置，例如 iPhone iOS17.4/Safari</summary>
         [JsonPropertyName("device")]
         public string Device { get; set; }
+        /// <summary>最後一次來訪的來源 IP（1.61.36 起才有記，舊記錄是 null）</summary>
+        [JsonPropertyName("ip")]
+        public string Ip { get; set; }
         /// <summary>最後瀏覽的資料夾（/分享名/資料夾 形式）</summary>
         [JsonPropertyName("folder")]
         public string Folder { get; set; }
@@ -32,8 +35,8 @@ namespace WhatSearch.Services
 
     public interface IActivityService
     {
-        /// <summary>記一次來訪；device 可以是 null（不更新裝置）</summary>
-        void Seen(string member, string device);
+        /// <summary>記一次來訪；device、ip 可以是 null（不更新）</summary>
+        void Seen(string member, string device, string ip);
         /// <summary>記最後瀏覽的資料夾（relPath：/分享名/資料夾）</summary>
         void SetFolder(string member, string relPath);
         /// <summary>記最後播放的檔案（relPath：/分享名/資料夾/檔名）。同一個檔案的連續請求（Range、拖進度）不會一直更新時間</summary>
@@ -114,7 +117,7 @@ namespace WhatSearch.Services
             return text.Length <= max ? text : text.Substring(0, max);
         }
 
-        public void Seen(string member, string device)
+        public void Seen(string member, string device, string ip)
         {
             if (string.IsNullOrEmpty(member))
             {
@@ -127,6 +130,10 @@ namespace WhatSearch.Services
                 if (string.IsNullOrEmpty(device) == false)
                 {
                     a.Device = Trunc(device, 80);
+                }
+                if (string.IsNullOrEmpty(ip) == false)
+                {
+                    a.Ip = Trunc(ip, 64);
                 }
                 dirty = true;
             }
@@ -185,6 +192,7 @@ namespace WhatSearch.Services
                 {
                     Seen = a.Seen,
                     Device = a.Device,
+                    Ip = a.Ip,
                     Folder = a.Folder,
                     FolderTime = a.FolderTime,
                     Played = a.Played,

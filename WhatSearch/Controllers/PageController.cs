@@ -48,6 +48,7 @@ namespace WhatSearch.Controllers
             string me = User.Identity.Name;
             // 只給頁面需要的欄位（不含密碼雜湊與存取權杖）
             IActivityService activitySrv = Ioc.Get<IActivityService>();
+            IIpCountryService ipCountry = Ioc.Get<IIpCountryService>();
             var model = srv.GetMembers().Select(m => { var act = activitySrv.Get(m.Name); return new MemberView
             {
                 name = m.Name,
@@ -61,6 +62,8 @@ namespace WhatSearch.Controllers
                 self = string.Equals(m.Name, me, StringComparison.Ordinal),
                 seen = act?.Seen,
                 device = act?.Device,
+                ip = act?.Ip,
+                country = string.IsNullOrEmpty(act?.Ip) ? null : ipCountry.Lookup(act.Ip),
                 folder = act?.Folder,
                 folderOn = act?.FolderTime,
                 played = act?.Played,
@@ -878,6 +881,9 @@ namespace WhatSearch.Controllers
             /// <summary>最後來訪、裝置、最後瀏覽的資料夾、最後播放的檔案（沒記錄過是 null）</summary>
             public DateTime? seen { get; set; }
             public string device { get; set; }
+            /// <summary>最後來訪的來源 IP 與推測的國家（兩碼；沒記錄、內網或查不到是 null）</summary>
+            public string ip { get; set; }
+            public string country { get; set; }
             public string folder { get; set; }
             public DateTime? folderOn { get; set; }
             public string played { get; set; }
