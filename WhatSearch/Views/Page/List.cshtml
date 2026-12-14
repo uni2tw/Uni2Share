@@ -2219,6 +2219,12 @@
                 }
             },
             watch: {
+                // 搜尋列出現時把功能選單收起來，避免兩個重疊（不管搜尋是從哪裡打開的）
+                searchIsVisible: function (visible) {
+                    if (visible) {
+                        this.menuOpen = false;
+                    }
+                },
                 videoFolderKey: function (key) {
                     this.showListView = false;
                     this.videoCoverUrl = '';
