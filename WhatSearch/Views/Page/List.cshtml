@@ -611,34 +611,21 @@
             background: transparent;
         }
         .ep-add:hover, .ep-add:focus-visible { opacity: 1; }
+        /* 下載中：同一格變成進度格（一直顯示），底色從左填到目前進度；再點一次會詢問要不要取消 */
+        .ep-add.ep-add-busy {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 1;
+            border-color: #6a9a6a;
+            color: #2a6a2a;
+            background: linear-gradient(to right, rgba(34, 139, 34, 0.3) var(--p, 0%), transparent var(--p, 0%));
+            line-height: 1.15;
+        }
+        .ep-add.ep-add-busy small { font-size: 0.65rem; font-weight: normal; }
+        .ep-add.ep-add-busy .ep-magnet-more { position: absolute; top: 1px; right: 4px; font-size: 0.65rem; font-weight: normal; }
     }
-    /* 下載中的集數示意：跟在集數按鈕後面的虛框格子，底色從左填到目前進度；不能點，只是讓人一眼看到有東西在下載 */
-    .ep-magnet {
-        display: inline-flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        border: 2px dashed #6a9a6a;
-        color: #2a6a2a;
-        background: linear-gradient(to right, rgba(34, 139, 34, 0.3) var(--p, 0%), transparent var(--p, 0%));
-        cursor: default;
-        line-height: 1.15;
-    }
-    .ep-magnet small { font-size: 0.65rem; font-weight: normal; }
-    /* 下載中示意格右上角的取消鈕 */
-    .ep-magnet-x {
-        position: absolute;
-        top: 0;
-        right: 2px;
-        padding: 0 3px;
-        border: 0;
-        background: transparent;
-        color: #678;
-        font-size: 0.8rem;
-        line-height: 1.2;
-        cursor: pointer;
-    }
-    .ep-magnet-x:hover { color: #c33; }
     /* 新集數下載完成後短暫標出來 */
     .ep-flash { animation: ep-flash-glow 1s ease-in-out 4; }
     @@keyframes ep-flash-glow { 50% { box-shadow: 0 0 0 4px rgba(34, 139, 34, 0.75); } }
@@ -839,11 +826,14 @@
                     v-on:click="vm_changeFolder(ep.item)">
                     {{ ep.label }}<i v-if="vm_epState(ep.item.id) === 'watched'" class="fa fa-check ep-mark"></i><span v-if="ep.item.news_kind" class="ep-new">新</span>
                 </button>
-                <div v-for="t in magnetTiles" :key="t.id" class="ep-btn btn ep-magnet" :class="{'ep-magnet-wait': t.percent === null}" :style="t.percent !== null ? {'--p': t.percent + '%'} : null" :title="t.title">
-                    <span>{{ t.label }}</span><small>{{ t.text }}</small>
-                    <button type="button" class="ep-magnet-x" title="取消下載" v-on:click.stop="vm_cancelMagnet(t.job)"><i class="fa fa-times"></i></button>
-                </div>
-                <button v-if="canAddMagnet" type="button" class="ep-btn btn ep-add" title="貼磁力連結下載新集數" v-on:click="vm_openMagnet()"><i class="fa fa-plus"></i></button>
+                <button v-if="canAddMagnet" type="button" class="ep-btn btn ep-add"
+                    :class="{'ep-add-busy': magnetTile, 'ep-magnet-wait': magnetTile && magnetTile.percent === null}"
+                    :style="magnetTile && magnetTile.percent !== null ? {'--p': magnetTile.percent + '%'} : null"
+                    :title="magnetTile ? magnetTile.title + '（再點一次可取消）' : '貼磁力連結下載新集數'"
+                    v-on:click="magnetTile ? vm_cancelMagnet(magnetTile.job) : vm_openMagnet()">
+                    <template v-if="magnetTile"><span>{{ magnetTile.label }}</span><small>{{ magnetTile.text }}</small><span v-if="magnetTile.more" class="ep-magnet-more">+{{ magnetTile.more }}</span></template>
+                    <i v-else class="fa fa-plus"></i>
+                </button>
             </div>
             <div v-if="canAddMagnet && magnetErrors.length" class="magnet-jobs">
                 <div v-for="j in magnetErrors" :key="j.id" class="magnet-job">
@@ -2281,12 +2271,13 @@
                     let since = Date.now() - 24 * 3600 * 1000;
                     return this.magnetJobs.filter(j => j.state === 'failed' && (!j.finished || j.finished >= since)).slice(0, 5);
                 },
-                // 集數格上「下載中」的示意格子：每個進行中的下載一格；集數是從 torrent 名稱猜的，只是示意
-                magnetTiles: function() {
+                // 「+」格在下載中變成進度格：顯示最早開始的那個進行中任務（其他的用 +N 表示）；集數是從 torrent 名稱猜的，只是示意；沒有進行中的任務是 null
+                magnetTile: function() {
                     if (!this.canAddMagnet) {
-                        return [];
+                        return null;
                     }
-                    return this.magnetJobs.filter(j => this.vm_magnetActive(j)).map(j => {
+                    let active = this.magnetJobs.filter(j => this.vm_magnetActive(j)).sort((a, b) => (a.created || 0) - (b.created || 0));
+                    return active.slice(0, 1).map(j => {
                         let hasPercent = (j.state === 'downloading' || j.state === 'checking') && typeof j.progress === 'number';
                         let percent = j.state === 'moving' ? 100 : (hasPercent ? Math.round(j.progress * 100) : null);
                         let text = { queued: '排隊', metadata: '找來源', checking: '檢查', downloading: '', moving: '搬移' }[j.state];
@@ -2296,14 +2287,14 @@
                             text = '檢查 ' + percent + '%';
                         }
                         return {
-                            id: j.id,
                             job: j,
+                            more: active.length - 1,
                             label: this.vm_magnetEpLabel(j.name),
                             percent: percent,
                             text: text,
                             title: this.vm_magnetStateText(j) + (j.name ? '：' + j.name : '') + (percent !== null ? '（' + percent + '%）' : '')
                         };
-                    });
+                    })[0] || null;
                 },
                 // 目前瀏覽的資料夾 id（麵包屑最後一層）；專輯的「收藏」就是收藏這個資料夾
                 currentFolderId: function() {
@@ -3838,7 +3829,7 @@
                     });
                 },
                 vm_cancelMagnet: function (j) {
-                    if (this.vm_magnetActive(j) && !confirm('要取消這個下載嗎？已下載的暫存檔會刪掉。')) {
+                    if (this.vm_magnetActive(j) && !confirm('要取消這個下載嗎？' + (j.name ? '\n' + j.name : '') + '\n已下載的暫存檔會刪掉。')) {
                         return;
                     }
                     api.cancelMagnet(j.id).then(() => this.vm_loadMagnetJobs()).catch(() => { });
