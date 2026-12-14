@@ -625,24 +625,20 @@
         line-height: 1.15;
     }
     .ep-magnet small { font-size: 0.65rem; font-weight: normal; }
-    /* 下載明細的開關：有任務紀錄才出現，平常淡淡的，點了才展開下方明細；有失敗的任務時右上角有紅點 */
-    .ep-info {
-        min-width: 44px;
-        opacity: 0.55;
-        border: 1px solid #ccd;
-        color: #678;
-        background: transparent;
-    }
-    .ep-info:hover, .ep-info.ep-info-on { opacity: 1; }
-    .ep-info-dot {
+    /* 下載中示意格右上角的取消鈕 */
+    .ep-magnet-x {
         position: absolute;
-        top: 4px;
-        right: 5px;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #d33;
+        top: 0;
+        right: 2px;
+        padding: 0 3px;
+        border: 0;
+        background: transparent;
+        color: #678;
+        font-size: 0.8rem;
+        line-height: 1.2;
+        cursor: pointer;
     }
+    .ep-magnet-x:hover { color: #c33; }
     /* 新集數下載完成後短暫標出來 */
     .ep-flash { animation: ep-flash-glow 1s ease-in-out 4; }
     @@keyframes ep-flash-glow { 50% { box-shadow: 0 0 0 4px rgba(34, 139, 34, 0.75); } }
@@ -845,25 +841,20 @@
                 </button>
                 <div v-for="t in magnetTiles" :key="t.id" class="ep-btn btn ep-magnet" :class="{'ep-magnet-wait': t.percent === null}" :style="t.percent !== null ? {'--p': t.percent + '%'} : null" :title="t.title">
                     <span>{{ t.label }}</span><small>{{ t.text }}</small>
+                    <button type="button" class="ep-magnet-x" title="取消下載" v-on:click.stop="vm_cancelMagnet(t.job)"><i class="fa fa-times"></i></button>
                 </div>
                 <button v-if="canAddMagnet" type="button" class="ep-btn btn ep-add" title="貼磁力連結下載新集數" v-on:click="vm_openMagnet()"><i class="fa fa-plus"></i></button>
-                <button v-if="canAddMagnet && magnetJobs.length" type="button" class="ep-btn btn ep-info" :class="{'ep-info-on': magnetInfoVisible}" :title="magnetInfoVisible ? '收起下載明細' : '顯示下載明細'" v-on:click="vm_toggleMagnetInfo()"><i class="fa fa-circle-info"></i><span v-if="magnetHasFailed" class="ep-info-dot"></span></button>
             </div>
-            <div v-if="canAddMagnet && magnetJobs.length && magnetInfoVisible" class="magnet-jobs">
-                <div v-for="j in magnetJobs.slice(0, 5)" :key="j.id" class="magnet-job">
+            <div v-if="canAddMagnet && magnetErrors.length" class="magnet-jobs">
+                <div v-for="j in magnetErrors" :key="j.id" class="magnet-job">
                     <div style="display:flex; gap:8px; align-items:center;">
                         <div style="flex:1; min-width:0; word-break:break-all;">
-                            <b>{{ vm_magnetStateText(j) }}</b>
+                            <b style="color:#c33;">下載失敗</b>
                             <span v-if="j.name" style="color:#555;"> {{ j.name }}</span>
-                            <span v-if="j.state === 'downloading'" style="color:#888;"> · {{ Math.round(j.progress * 100) }}% · {{ vm_magnetSize(j.rate) }}/s · {{ j.peers }} 個連線</span>
-                            <span v-else-if="j.state === 'metadata'" style="color:#888;"> · {{ j.peers }} 個連線</span>
                         </div>
-                        <a v-if="j.state === 'done'" href="#" v-on:click.prevent="vm_getFolder(currentFolderId, false)" style="white-space:nowrap;">重新載入</a>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px;" :title="vm_magnetActive(j) ? '取消下載' : '移除這筆紀錄'" v-on:click="vm_cancelMagnet(j)"><i class="fa fa-times"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px;" title="移除這筆紀錄" v-on:click="vm_cancelMagnet(j)"><i class="fa fa-times"></i></button>
                     </div>
-                    <div v-if="j.state === 'downloading'" class="magnet-job-bar"><div :style="{width: Math.round(j.progress * 100) + '%'}"></div></div>
-                    <div v-if="j.state === 'done'" style="color:#2a7a2a;">已搬入 {{ j.moved.length }} 個檔案<span v-if="j.error" style="color:#a60;">（{{ j.error }}）</span></div>
-                    <div v-else-if="j.state === 'failed'" style="color:#c33; white-space:pre-wrap; word-break:break-all;">{{ j.error }}</div>
+                    <div style="color:#c33; white-space:pre-wrap; word-break:break-all;">{{ j.error }}</div>
                 </div>
             </div>
         </div>
@@ -1753,8 +1744,6 @@
                     currentRating: null,
                     magnetEdit: null,
                     magnetJobs: [],
-                    // 下載明細展開中的資料夾（評分的資料夾 id）；空字串代表收起。換資料夾就視為收起
-                    magnetInfoFor: '',
                     // 剛下載完成的新集數（短暫標出來）
                     epFlashId: '',
                     magnetReloading: false,
@@ -2287,12 +2276,10 @@
                 canAddMagnet: function() {
                     return this.isAdmin && !!this.currentRating && this.currentRating.kind === 'anime' && !!this.currentRating.magnet;
                 },
-                magnetInfoVisible: function() {
-                    return !!this.magnetInfoFor && !!this.currentRating && this.magnetInfoFor === this.currentRating.id;
-                },
-                // 明細裡最近 5 筆有沒有失敗的（資訊鈕上的紅點）
-                magnetHasFailed: function() {
-                    return this.magnetJobs.slice(0, 5).some(j => j.state === 'failed');
+                // 只有出錯時才顯示的明細：最近 24 小時內失敗的任務（最多 5 筆），按 ✕ 移除紀錄
+                magnetErrors: function() {
+                    let since = Date.now() - 24 * 3600 * 1000;
+                    return this.magnetJobs.filter(j => j.state === 'failed' && (!j.finished || j.finished >= since)).slice(0, 5);
                 },
                 // 集數格上「下載中」的示意格子：每個進行中的下載一格；集數是從 torrent 名稱猜的，只是示意
                 magnetTiles: function() {
@@ -2310,6 +2297,7 @@
                         }
                         return {
                             id: j.id,
+                            job: j,
                             label: this.vm_magnetEpLabel(j.name),
                             percent: percent,
                             text: text,
@@ -3801,10 +3789,6 @@
                             }
                         }
                     }).catch(() => { });
-                },
-                vm_toggleMagnetInfo: function () {
-                    let id = this.currentRating ? this.currentRating.id : '';
-                    this.magnetInfoFor = this.magnetInfoVisible ? '' : id;
                 },
                 // 下載完成後自動重新載入資料夾；這次只搬進 1 部影片、而且集數格多了剛好 1 集時，把那一集短暫標出來並捲到看得到的位置
                 vm_magnetAutoReload: function (finished) {
