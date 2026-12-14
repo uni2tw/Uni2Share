@@ -47,6 +47,10 @@ namespace WhatSearch.Core
         [JsonPropertyName("cover")]
         public CoverConfig Cover { get; set; } = new CoverConfig();
 
+        /// <summary>磁力下載（管理者在動畫資料夾的集數格按「+」）；沒寫 python 就整個功能停用</summary>
+        [JsonPropertyName("magnet")]
+        public MagnetConfig Magnet { get; set; } = new MagnetConfig();
+
         /// <summary>音量平衡（我的最愛單曲）的設定；沒寫就用預設值</summary>
         [JsonPropertyName("loudness")]
         public LoudnessConfig Loudness { get; set; } = new LoudnessConfig();
@@ -136,6 +140,14 @@ namespace WhatSearch.Core
             if (result.Cover == null)
             {
                 result.Cover = new CoverConfig();
+            }
+            if (result.Magnet == null)
+            {
+                result.Magnet = new MagnetConfig();
+            }
+            if (result.Magnet.PythonArgs == null)
+            {
+                result.Magnet.PythonArgs = new List<string>();
             }
             if (result.Cover.Tmdb == null)
             {
@@ -295,6 +307,29 @@ namespace WhatSearch.Core
         /// <summary>啟用專輯評分的分享根名稱（config 裡 folders 的 title），例如 ["Music"]</summary>
         [JsonPropertyName("shares")]
         public List<string> Shares { get; set; } = new List<string>();
+    }
+
+    /// <summary>磁力下載：用 Python 的 libtorrent 下載（Scripts\magnet_downloader.py），完成後把影片、字幕搬進動畫資料夾</summary>
+    public class MagnetConfig
+    {
+        /// <summary>Python 執行檔：可以寫 py（Windows 的 Python Launcher），或完整路徑（例如 C:\Python38\python.exe）。沒寫就停用磁力下載</summary>
+        [JsonPropertyName("python")]
+        public string Python { get; set; }
+        /// <summary>放在腳本路徑前面的參數，例如用 py 指定版本：["-3.8"]</summary>
+        [JsonPropertyName("pythonArgs")]
+        public List<string> PythonArgs { get; set; } = new List<string>();
+        /// <summary>下載腳本；相對路徑以站台執行目錄為基準，預設 Scripts\magnet_downloader.py</summary>
+        [JsonPropertyName("script")]
+        public string Script { get; set; } = "Scripts\\magnet_downloader.py";
+        /// <summary>下載中的檔案先放這裡，完成後才搬進動畫資料夾；留空用執行目錄下的 data\magnet（最好跟動畫資料夾同一個磁碟，搬檔才快）</summary>
+        [JsonPropertyName("tempFolder")]
+        public string TempFolder { get; set; }
+        /// <summary>同時下載幾個，多的排隊</summary>
+        [JsonPropertyName("maxConcurrent")]
+        public int MaxConcurrent { get; set; } = 2;
+        /// <summary>下載完全沒有進度（找不到來源、或卡住）超過幾分鐘就放棄</summary>
+        [JsonPropertyName("idleTimeoutMinutes")]
+        public int IdleTimeoutMinutes { get; set; } = 10;
     }
 
     /// <summary>FLAC 轉 MP3（需要伺服器上有 ffmpeg 執行檔）；ffmpeg 沒設定或找不到時整個功能停用</summary>

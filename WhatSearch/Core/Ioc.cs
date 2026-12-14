@@ -48,6 +48,7 @@ namespace WhatSearch.Core
             builder.RegisterType<AbnormalRequestService>().As<IAbnormalRequestService>().SingleInstance();
             builder.RegisterType<VideoConvertService>().As<IVideoConvertService>().SingleInstance();
             builder.RegisterType<NewsService>().As<INewsService>().SingleInstance();
+            builder.RegisterType<MagnetService>().As<IMagnetService>().SingleInstance();
             builder.RegisterType<ReseekFolderJob>().As<IReseekFolderJob>().SingleInstance();
 
             builder.RegisterInstance(new MemoryCache(new MemoryCacheOptions()));

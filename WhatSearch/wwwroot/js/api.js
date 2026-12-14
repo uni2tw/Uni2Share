@@ -120,6 +120,18 @@ api.setUnplayable = function(id, value) {
     return axios.post('/api/unplayable', { id: id, value: value });
 }
 
+api.addMagnet = function(folderId, magnet) {
+    return axios.post('/api/magnet', { id: folderId, magnet: magnet });
+}
+
+api.magnetJobs = function(folderId) {
+    return axios.get('/api/magnetjobs', { params: { id: folderId } });
+}
+
+api.cancelMagnet = function(jobId) {
+    return axios.post('/api/magnetcancel', { id: jobId });
+}
+
 api.coverInfo = function(id) {
     return axios.get('/api/coverinfo', { params: { id: id } });
 }
