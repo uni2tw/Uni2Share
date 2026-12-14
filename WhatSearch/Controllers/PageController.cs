@@ -743,10 +743,14 @@ namespace WhatSearch.Controllers
             {
                 return StatusCode(401);
             }
+            // 目前連線的來源 IP 與國家（只給本人看自己的）；國家資料沒載入或查不到時 country 是 null
+            string ip = ClientIpResolver.Resolve(HttpContext, config.Abnormal?.TrustedProxies);
             return new
             {
                 name = mem.Name,
                 display = mem.DisplayName,
+                ip,
+                country = string.IsNullOrEmpty(ip) ? null : Ioc.Get<IIpCountryService>().Lookup(ip),
                 admin = mem.IsAdmin,
                 create = mem.CreateTime,
                 access = mem.LastAccessTime,

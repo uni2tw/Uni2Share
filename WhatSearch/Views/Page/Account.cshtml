@@ -134,6 +134,16 @@
                             self.savingPassword = false;
                         });
                     },
+                    vm_flag: function (cc) {
+                        return '/assets/images/flags/' + cc.toLowerCase() + '.svg';
+                    },
+                    vm_country: function (cc) {
+                        try {
+                            return (typeof Intl !== 'undefined' && Intl.DisplayNames && new Intl.DisplayNames(['zh-TW'], { type: 'region' }).of(cc)) || cc;
+                        } catch (e) {
+                            return cc;
+                        }
+                    },
                     vm_time: function (value) {
                         if (!value || value.indexOf('0001-') === 0) {
                             return '—';
@@ -169,6 +179,13 @@
                         </td></tr>
                         <tr><td style="color:#666;">註冊日期</td><td>{{ vm_time(info.create) }}</td></tr>
                         <tr><td style="color:#666;">最近登入</td><td>{{ vm_time(info.access) }}</td></tr>
+                        <tr><td style="color:#666;">目前連線</td><td>
+                            <span>{{ info.ip || '—' }}</span>
+                            <span v-if="info.country" style="margin-left:6px;">
+                                <img :src="vm_flag(info.country)" :alt="info.country" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'">{{ vm_country(info.country) }}（{{ info.country }}）
+                            </span>
+                            <span v-else-if="info.ip" style="margin-left:6px; color:#999;">（查不到國家）</span>
+                        </td></tr>
                     </tbody>
                 </table>
             </div>
