@@ -600,6 +600,22 @@
         top: 3px;
         right: 4px;
     }
+    /* 管理者的磁力下載入口：只在有滑鼠的裝置才存在（觸控裝置整個不顯示），平常是看不見的空位，游標移上去才浮出虛框與加號 */
+    .ep-add { display: none; }
+    @@media (hover: hover) and (pointer: fine) {
+        .ep-add {
+            display: inline-block;
+            opacity: 0;
+            border: 2px dashed #9aa;
+            color: #789;
+            background: transparent;
+        }
+        .ep-add:hover, .ep-add:focus-visible { opacity: 1; }
+    }
+    .magnet-jobs { margin-top: 10px; font-size: 13px; }
+    .magnet-job { padding: 6px 8px; border: 1px solid #dde; border-radius: 6px; margin-bottom: 6px; background: #fafbfc; }
+    .magnet-job-bar { height: 5px; background: #e3e6ea; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+    .magnet-job-bar > div { height: 100%; background: forestgreen; }
 </style>
 
 <body>
@@ -791,6 +807,24 @@
                     v-on:click="vm_changeFolder(ep.item)">
                     {{ ep.label }}<i v-if="vm_epState(ep.item.id) === 'watched'" class="fa fa-check ep-mark"></i><span v-if="ep.item.news_kind" class="ep-new">新</span>
                 </button>
+                <button v-if="canAddMagnet" type="button" class="ep-btn btn ep-add" title="貼磁力連結下載新集數" v-on:click="vm_openMagnet()"><i class="fa fa-plus"></i></button>
+            </div>
+            <div v-if="canAddMagnet && magnetJobs.length" class="magnet-jobs">
+                <div v-for="j in magnetJobs.slice(0, 5)" :key="j.id" class="magnet-job">
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <div style="flex:1; min-width:0; word-break:break-all;">
+                            <b>{{ vm_magnetStateText(j) }}</b>
+                            <span v-if="j.name" style="color:#555;"> {{ j.name }}</span>
+                            <span v-if="j.state === 'downloading'" style="color:#888;"> · {{ Math.round(j.progress * 100) }}% · {{ vm_magnetSize(j.rate) }}/s · {{ j.peers }} 個連線</span>
+                            <span v-else-if="j.state === 'metadata'" style="color:#888;"> · {{ j.peers }} 個連線</span>
+                        </div>
+                        <a v-if="j.state === 'done'" href="#" v-on:click.prevent="vm_getFolder(currentFolderId, false)" style="white-space:nowrap;">重新載入</a>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px;" :title="vm_magnetActive(j) ? '取消下載' : '移除這筆紀錄'" v-on:click="vm_cancelMagnet(j)"><i class="fa fa-times"></i></button>
+                    </div>
+                    <div v-if="j.state === 'downloading'" class="magnet-job-bar"><div :style="{width: Math.round(j.progress * 100) + '%'}"></div></div>
+                    <div v-if="j.state === 'done'" style="color:#2a7a2a;">已搬入 {{ j.moved.length }} 個檔案<span v-if="j.error" style="color:#a60;">（{{ j.error }}）</span></div>
+                    <div v-else-if="j.state === 'failed'" style="color:#c33; white-space:pre-wrap; word-break:break-all;">{{ j.error }}</div>
+                </div>
             </div>
         </div>
         <div v-if="singleVideo && !videoFolder && (videoCoverUrl || canEditCover)" style="padding:10px 5px; display:flex; gap:14px; align-items:flex-start;">
@@ -1467,6 +1501,22 @@
         </div>
     </div>
 
+    <div class="lightbox-overlay" v-if="magnetEdit">
+        <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:12px 14px; width:min(520px, 96vw);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <div style="font-weight:bold;">磁力下載</div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="magnetEdit.busy" v-on:click="vm_closeMagnet()"><i class="fa fa-times"></i></button>
+            </div>
+            <div style="color:#666; font-size:13px; margin-bottom:6px;">下載到這部動畫的資料夾（完成後只搬入影片與字幕）。</div>
+            <textarea v-model="magnetEdit.text" rows="4" class="form-control" style="font-size:13px; word-break:break-all;" placeholder="magnet:?xt=urn:btih:…" spellcheck="false" v-on:keyup.esc="vm_closeMagnet()"></textarea>
+            <div v-if="magnetEdit.error" style="color:#c33; font-size:13px; margin-top:6px;">{{ magnetEdit.error }}</div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="magnetEdit.busy" v-on:click="vm_closeMagnet()">取消</button>
+                <button type="button" class="btn btn-sm btn-success" :disabled="magnetEdit.busy || !magnetEdit.text.trim()" v-on:click="vm_submitMagnet()">{{ magnetEdit.busy ? '送出中…' : '開始下載' }}</button>
+            </div>
+        </div>
+    </div>
+
     <div class="lightbox-overlay" v-if="coverEdit">
         <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:12px 14px; max-height:94%; overflow:auto; width:min(560px, 96vw);">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; position:sticky; top:-12px; z-index:2; background:#fff; margin:-12px 0 0; padding:12px 0 8px;">
@@ -1661,6 +1711,8 @@
                     transcodePollTimer: null,
                     transcodeNoteTimer: null,
                     currentRating: null,
+                    magnetEdit: null,
+                    magnetJobs: [],
                     albumNote: null,
                     noteOpen: false,
                     resumeId: '',
@@ -2186,6 +2238,10 @@
                 canEditCover: function() {
                     return this.isAdmin && !!this.currentRating && (this.currentRating.kind === 'anime' || this.currentRating.kind === 'album' || this.currentRating.kind === 'movie');
                 },
+                // 管理者在動畫資料夾（伺服器有啟用磁力下載）才有「+」入口與下載進度
+                canAddMagnet: function() {
+                    return this.isAdmin && !!this.currentRating && this.currentRating.kind === 'anime' && !!this.currentRating.magnet;
+                },
                 // 目前瀏覽的資料夾 id（麵包屑最後一層）；專輯的「收藏」就是收藏這個資料夾
                 currentFolderId: function() {
                     let last = this.breadcrumbs.length ? this.breadcrumbs[this.breadcrumbs.length - 1] : null;
@@ -2366,6 +2422,12 @@
                     }
                 });
                 window.setInterval(() => { this.vm_refreshNewsUnread(); }, 180000);
+                // 磁力下載有進行中的任務時，每 3 秒更新進度
+                window.setInterval(() => {
+                    if (this.canAddMagnet && !document.hidden && this.magnetJobs.some(j => this.vm_magnetActive(j))) {
+                        this.vm_loadMagnetJobs();
+                    }
+                }, 3000);
                 let pathname = window.location.pathname;
                 if (/^\/page\/news\/?$/i.test(pathname)) {
                     this.vm_showNews(false, true);
@@ -3610,6 +3672,59 @@
                     }).finally(() => {
                         dlg.saving = false;
                     });
+                },
+                vm_magnetActive: function (j) {
+                    return j.state === 'queued' || j.state === 'metadata' || j.state === 'checking' || j.state === 'downloading' || j.state === 'moving';
+                },
+                vm_magnetStateText: function (j) {
+                    return { queued: '排隊中', metadata: '尋找來源中', checking: '檢查檔案中', downloading: '下載中', moving: '搬移中', done: '完成', failed: '失敗', canceled: '已取消' }[j.state] || j.state;
+                },
+                vm_magnetSize: function (n) {
+                    n = n || 0;
+                    let u = ['B', 'KB', 'MB', 'GB'], i = 0;
+                    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+                    return (i === 0 ? Math.round(n) : n.toFixed(1)) + ' ' + u[i];
+                },
+                vm_loadMagnetJobs: function () {
+                    if (!this.canAddMagnet || !this.currentFolderId) {
+                        this.magnetJobs = [];
+                        return Promise.resolve();
+                    }
+                    let folderId = this.currentFolderId;
+                    return api.magnetJobs(folderId).then(res => {
+                        if (folderId === this.currentFolderId) {
+                            this.magnetJobs = res.data.jobs || [];
+                        }
+                    }).catch(() => { });
+                },
+                vm_openMagnet: function () {
+                    this.magnetEdit = { text: '', busy: false, error: '' };
+                },
+                vm_closeMagnet: function () {
+                    if (this.magnetEdit && !this.magnetEdit.busy) {
+                        this.magnetEdit = null;
+                    }
+                },
+                vm_submitMagnet: function () {
+                    let st = this.magnetEdit;
+                    if (!st || st.busy || !st.text.trim()) {
+                        return;
+                    }
+                    st.busy = true;
+                    st.error = '';
+                    api.addMagnet(this.currentFolderId, st.text.trim()).then(() => {
+                        this.magnetEdit = null;
+                        return this.vm_loadMagnetJobs();
+                    }).catch(err => {
+                        st.busy = false;
+                        st.error = (err && err.response && typeof err.response.data === 'string' && err.response.data) ? err.response.data : '送出失敗，請稍後再試';
+                    });
+                },
+                vm_cancelMagnet: function (j) {
+                    if (this.vm_magnetActive(j) && !confirm('要取消這個下載嗎？已下載的暫存檔會刪掉。')) {
+                        return;
+                    }
+                    api.cancelMagnet(j.id).then(() => this.vm_loadMagnetJobs()).catch(() => { });
                 },
                 vm_openCoverEdit: function () {
                     if (!this.canEditCover) {
@@ -5778,6 +5893,8 @@
 
                     this.newsView = false;
                     this.currentRating = res.current || null;
+                    this.magnetJobs = [];
+                    this.$nextTick(() => { this.vm_loadMagnetJobs(); });
                     this.albumNote = res.note || null;
                     this.noteOpen = false;
                     this.noteEditing = false;

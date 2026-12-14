@@ -194,7 +194,7 @@ namespace WhatSearch.WebAPIs
                     ratingService.Apply(self, folderPath, me);
                     RatingInfo animeInfo = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
                     UnplayableInfo mark = unplayableService.Get(animeInfo.Key);
-                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time };
+                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
                 }
                 else if (User.IsInRole("Admin") && ratingService.IsMovieFolder(folderPath))
                 {
@@ -223,6 +223,76 @@ namespace WhatSearch.WebAPIs
                 note = albumNote,
                 breadcrumbs = breadcrumbs.Select(t => new { t.Id, Text = t.Title, Link = t.GetUrl, Type = t.Type })
             };
+        }
+
+        /// <summary>管理者在動畫資料夾貼磁力連結：新增一個下載任務（下載到暫存，完成後影片與字幕搬進這個資料夾）。前端只送資料夾 id，路徑由伺服器自己查</summary>
+        [HttpPost]
+        [Route("api/magnet")]
+        [UserAuthorize]
+        public IActionResult AddMagnet([FromBody] MagnetInputModel model)
+        {
+            if (User.IsInRole("Admin") == false)
+            {
+                return StatusCode(403);
+            }
+            IMagnetService magnet = Ioc.Get<IMagnetService>();
+            if (magnet.Enabled == false)
+            {
+                return BadRequest("還沒啟用磁力下載");
+            }
+            string folderPath = string.IsNullOrEmpty(model?.id) ? null : fimgr.GetPath(model.id);
+            if (string.IsNullOrEmpty(folderPath) || Directory.Exists(folderPath) == false)
+            {
+                return NotFound("找不到這個資料夾");
+            }
+            if (ratingService.IsRateable(folderPath) == false)
+            {
+                return BadRequest("只能下載到動畫資料夾");
+            }
+            MagnetJob job = magnet.Enqueue(model.id, folderPath, model.magnet, User.Identity.Name, out string error);
+            if (job == null)
+            {
+                return BadRequest(error);
+            }
+            logger.Info("磁力下載 新增 by={0} folder={1} hash={2}", User.Identity.Name, folderPath, job.Hash);
+            return Ok(MagnetView(job));
+        }
+
+        /// <summary>這個資料夾的磁力下載任務（含最近結束的），管理者用；畫面每幾秒來問一次進度</summary>
+        [HttpGet]
+        [Route("api/magnetjobs")]
+        [UserAuthorize]
+        public IActionResult MagnetJobs([FromQuery] string id)
+        {
+            if (User.IsInRole("Admin") == false)
+            {
+                return StatusCode(403);
+            }
+            IMagnetService magnet = Ioc.Get<IMagnetService>();
+            string folderPath = string.IsNullOrEmpty(id) ? null : fimgr.GetPath(id);
+            if (string.IsNullOrEmpty(folderPath))
+            {
+                return NotFound("找不到這個資料夾");
+            }
+            return Ok(new { enabled = magnet.Enabled, jobs = magnet.GetJobs(folderPath).Select(MagnetView) });
+        }
+
+        [HttpPost]
+        [Route("api/magnetcancel")]
+        [UserAuthorize]
+        public IActionResult CancelMagnet([FromBody] MagnetInputModel model)
+        {
+            if (User.IsInRole("Admin") == false)
+            {
+                return StatusCode(403);
+            }
+            bool ok = model != null && Ioc.Get<IMagnetService>().Cancel(model.id);
+            return ok ? Ok(new { ok = true }) : NotFound("找不到這個任務");
+        }
+
+        static object MagnetView(MagnetJob j)
+        {
+            return new { id = j.Id, state = j.State, name = j.Name, progress = j.Progress, done = j.DoneBytes, total = j.TotalBytes, rate = j.Rate, peers = j.Peers, error = j.Error, moved = j.Moved, by = j.By, created = j.Created, finished = j.Finished };
         }
 
         /// <summary>
@@ -1743,6 +1813,13 @@ namespace WhatSearch.WebAPIs
         {
             public string id { get; set; }
             public string text { get; set; }
+        }
+
+        public class MagnetInputModel
+        {
+            /// <summary>新增時是資料夾 id，取消時是任務 id</summary>
+            public string id { get; set; }
+            public string magnet { get; set; }
         }
 
         public class CoverSetInputModel
