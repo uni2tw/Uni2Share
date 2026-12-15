@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using WhatSearch.Core;
 using WhatSearch.Service;
 using WhatSearch.Models;
+using WhatSearch.Middlewares;
 using WhatSearch.Services;
 using WhatSearch.Services.Interfaces;
 using WhatSearch.WebAPIs.Filters;
@@ -135,10 +136,23 @@ namespace WhatSearch.Controllers
             IpCountryInfo geo = ipCountry.GetInfo();
             IBlacklistService blacklist = Ioc.Get<IBlacklistService>();
             List<string> blockedIps = snap.Events.Select(e => e.Ip).Distinct().Where(ip => blacklist.IsBlocked(ip)).ToList();
+            var allowCountries = (Ioc.GetConfig().Access == null ? null : Ioc.GetConfig().Access.AllowCountries ?? new List<string>())
+                ?.Select(c => (c ?? "").Trim().ToUpperInvariant()).Where(c => c.Length == 2).Distinct().ToList() ?? new List<string>();
+            FenceStats fence = CountryFenceMiddleware.GetStats();
             return new
             {
                 events = snap.Events,
                 countries = countries,
+                fence = new
+                {
+                    allow = allowCountries,
+                    active = allowCountries.Count > 0 && geo.Loaded,
+                    total = fence.Total,
+                    today = fence.Today,
+                    lastIp = fence.LastIp,
+                    lastCountry = fence.LastCountry,
+                    lastTime = fence.LastTime.HasValue ? new DateTimeOffset(fence.LastTime.Value).ToUnixTimeMilliseconds() : (long?)null
+                },
                 blacklist = blacklist.GetAll(),
                 blockedIps = blockedIps,
                 suspiciousCountries = (cfg.SuspiciousCountries ?? new List<string>()).Select(c => (c ?? "").Trim().ToUpperInvariant()).Where(c => c.Length == 2).Distinct().ToList(),

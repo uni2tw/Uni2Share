@@ -252,6 +252,15 @@
             另外，<b>管理者帳號</b>被猜密碼（連續錯誤達 3 次，以及帳號被鎖住那一刻）也會在這裡留一筆「管理者登入失敗」，不用等到帳號被鎖才發現。
             <span v-if="data && !data.enabled" style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 偵測目前是關閉的（config 的 abnormal.enabled）</span>
             <span v-if="failed" style="color:#dc3545;"><i class="fa fa-triangle-exclamation"></i> 載入失敗</span>
+            <div v-if="data && data.fence" style="margin-top:4px;">
+                <b>國家白名單</b>：
+                <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用（config 的 access.allowCountries 沒設定，所有國家都能連線）。</span>
+                <template v-else>
+                    <span v-if="data.fence.active" style="color:#198754;">已啟用，只允許 {{ data.fence.allow.join('、') }}；其他國家與查不到國家的 IP 會直接斷線（本機與內網不受影響）。</span>
+                    <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但目前沒有 IP 國家資料，所以沒有生效（見下方「更新」）。</span>
+                    <span>本次啟動以來擋了 <b>{{ data.fence.total.toLocaleString() }}</b> 次，今天 <b>{{ data.fence.today.toLocaleString() }}</b> 次<span v-if="data.fence.lastTime">；最近一筆 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>。重新啟動後次數歸零。</span>
+                </template>
+            </div>
             <div v-if="data && data.geo" style="margin-top:4px;">
                 來源 IP 前面的國旗是這個 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>，不保證每筆都準，內網位址不顯示）。
                 <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}（IPv4 {{ data.geo.v4.toLocaleString() }} 段、IPv6 {{ data.geo.v6.toLocaleString() }} 段）。</span>

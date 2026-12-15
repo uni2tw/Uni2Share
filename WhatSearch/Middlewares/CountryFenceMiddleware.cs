@@ -19,6 +19,28 @@ namespace WhatSearch.Middlewares
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
         private static long rejected;
         private static long lastLogTicks;
+        private static readonly object statLock = new object();
+        private static DateTime todayDate;
+        private static long todayCount;
+        private static string lastIp;
+        private static string lastCountry;
+        private static DateTime? lastTime;
+
+        /// <summary>被擋次數統計（從程式啟動起算，重新啟動就歸零）：累計、今天、最近一筆的 IP／國家／時間</summary>
+        public static FenceStats GetStats()
+        {
+            lock (statLock)
+            {
+                return new FenceStats
+                {
+                    Total = Interlocked.Read(ref rejected),
+                    Today = todayDate == DateTime.Today ? todayCount : 0,
+                    LastIp = lastIp,
+                    LastCountry = lastCountry,
+                    LastTime = lastTime
+                };
+            }
+        }
 
         private readonly RequestDelegate _next;
         private readonly IIpCountryService service = Ioc.Get<IIpCountryService>();
@@ -64,6 +86,18 @@ namespace WhatSearch.Middlewares
         static void Record(string ip, string cc)
         {
             long total = Interlocked.Increment(ref rejected);
+            lock (statLock)
+            {
+                if (todayDate != DateTime.Today)
+                {
+                    todayDate = DateTime.Today;
+                    todayCount = 0;
+                }
+                todayCount++;
+                lastIp = ip;
+                lastCountry = cc;
+                lastTime = DateTime.Now;
+            }
             long now = DateTime.UtcNow.Ticks;
             long last = Interlocked.Read(ref lastLogTicks);
             if (now - last >= TimeSpan.TicksPerMinute && Interlocked.CompareExchange(ref lastLogTicks, now, last) == last)
@@ -71,5 +105,14 @@ namespace WhatSearch.Middlewares
                 logger.Info("國家白名單已擋 {0} 次（最近一筆：{1} / {2}）", total, ip, cc ?? "查不到國家");
             }
         }
+    }
+
+    public class FenceStats
+    {
+        public long Total { get; set; }
+        public long Today { get; set; }
+        public string LastIp { get; set; }
+        public string LastCountry { get; set; }
+        public DateTime? LastTime { get; set; }
     }
 }
