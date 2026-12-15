@@ -95,7 +95,10 @@ namespace WhatSearch
                 catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時補存播放監控失敗"); }
             });
 
-            // 黑名單最先：被擋的連線直接斷線，不進入後面任何處理
+            // 國家白名單最先：不在允許國家的連線直接斷線
+            app.UseMiddleware<CountryFenceMiddleware>();
+
+            // 黑名單：被擋的連線直接斷線，不進入後面任何處理
             app.UseMiddleware<BlacklistMiddleware>();
 
             // 放在最前面，才看得到靜態檔也找不到的請求

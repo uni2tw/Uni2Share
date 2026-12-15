@@ -33,6 +33,8 @@ namespace WhatSearch.Services
     {
         /// <summary>IP 的國家碼（大寫兩碼，例如 TW）；內網／本機／查不到回傳 null</summary>
         string Lookup(string ip);
+        /// <summary>是本機或內網位址（Lookup 對這類位址也回傳 null）</summary>
+        bool IsPrivate(string ip);
         IpCountryInfo GetInfo();
         /// <summary>在背景開始更新資料；已經在更新中就回傳 false</summary>
         bool StartUpdate();
@@ -188,6 +190,20 @@ namespace WhatSearch.Services
                 return null;
             }
             return string.IsNullOrEmpty(code) ? null : code;
+        }
+
+        public bool IsPrivate(string ip)
+        {
+            IPAddress addr;
+            if (string.IsNullOrWhiteSpace(ip) || IPAddress.TryParse(ip.Trim(), out addr) == false)
+            {
+                return false;
+            }
+            if (addr.IsIPv4MappedToIPv6)
+            {
+                addr = addr.MapToIPv4();
+            }
+            return IsPrivate(addr);
         }
 
         static bool IsPrivate(IPAddress addr)
