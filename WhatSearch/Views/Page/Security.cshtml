@@ -247,23 +247,21 @@
             </span>
         </h1>
         <div style="font-size:13px; color:#666; margin:0 0 12px 0; line-height:1.7;">
-            同一個 IP 在 <b>{{ data ? data.windowSeconds : 60 }}</b> 秒內有 <b>{{ data ? data.threshold : 3 }}</b> 次「這個網站根本沒有的網址」(404)，就記一筆（常是網路上的掃描器亂試 .php、.env 之類）。
-            記錄後 {{ data ? data.cooldownMinutes : 10 }} 分鐘內同一個 IP 只累加次數，不重複新增。這裡只偵測與記錄，不會封鎖。
-            另外，<b>管理者帳號</b>被猜密碼（連續錯誤達 3 次，以及帳號被鎖住那一刻）也會在這裡留一筆「管理者登入失敗」，不用等到帳號被鎖才發現。
+            同一個 IP 在 <b>{{ data ? data.windowSeconds : 60 }}</b> 秒內打到 <b>{{ data ? data.threshold : 3 }}</b> 次不存在的網址（404，多半是掃描器亂試），就記一筆；{{ data ? data.cooldownMinutes : 10 }} 分鐘內同一個 IP 只累加次數。這裡只記錄，不會封鎖。管理者帳號被猜密碼也會留一筆。
             <span v-if="data && !data.enabled" style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 偵測目前是關閉的（config 的 abnormal.enabled）</span>
             <span v-if="failed" style="color:#dc3545;"><i class="fa fa-triangle-exclamation"></i> 載入失敗</span>
             <div v-if="data && data.fence" style="margin-top:4px;">
                 <b>國家白名單</b>：
-                <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用（config 的 access.allowCountries 沒設定，所有國家都能連線）。</span>
+                <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用</span>
                 <template v-else>
-                    <span v-if="data.fence.active" style="color:#198754;">已啟用，只允許 {{ data.fence.allow.join('、') }}；其他國家與查不到國家的 IP 會直接斷線（本機與內網不受影響）。</span>
-                    <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但目前沒有 IP 國家資料，所以沒有生效（見下方「更新」）。</span>
-                    <span>本次啟動以來擋了 <b>{{ data.fence.total.toLocaleString() }}</b> 次，今天 <b>{{ data.fence.today.toLocaleString() }}</b> 次<span v-if="data.fence.lastTime">；最近一筆 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>。重新啟動後次數歸零。</span>
+                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}，其餘直接斷線。</span>
+                    <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但沒有 IP 國家資料，尚未生效。</span>
+                    已擋 <b>{{ data.fence.total.toLocaleString() }}</b> 次（今天 <b>{{ data.fence.today.toLocaleString() }}</b>，重啟歸零）<span v-if="data.fence.lastTime">；最近 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>
                 </template>
             </div>
             <div v-if="data && data.geo" style="margin-top:4px;">
-                來源 IP 前面的國旗是這個 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>，不保證每筆都準，內網位址不顯示）。
-                <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}（IPv4 {{ data.geo.v4.toLocaleString() }} 段、IPv6 {{ data.geo.v6.toLocaleString() }} 段）。</span>
+                國旗是 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>，不一定準）。
+                <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}。</span>
                 <span v-else style="color:#b26a00;">目前沒有 IP 國家資料，請按右邊的「更新」。</span>
                 <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" :disabled="data.geo.running" v-on:click="vm_geoUpdate()">
                     <i class="fa" :class="data.geo.running ? 'fa-spinner fa-spin' : 'fa-rotate'"></i> {{ data.geo.running ? '更新中…' : '更新' }}
@@ -282,7 +280,7 @@
 
             <div v-if="tab === 'blacklist'">
                 <div style="font-size:13px; color:#666; line-height:1.7; margin-bottom:8px;">
-                    名單裡的 IP 一連進來就直接被斷線，不回任何內容，立即生效。要加入黑名單，請到「異常請求」分頁，按該筆 IP 旁的「加入黑名單」，可以選只封那個 IP 或封同一段。本機永遠不擋；會擋到你目前連線的 IP 就不會加入。
+                    名單裡的 IP 一連進來就直接斷線。要加入請到「異常請求」分頁，按該筆 IP 旁的「加入黑名單」。本機永遠不擋。
                 </div>
                 <div v-if="data.blacklist.length === 0" style="color:#888; padding:12px 0;">目前沒有黑名單規則。</div>
                 <div v-else class="table-responsive">
