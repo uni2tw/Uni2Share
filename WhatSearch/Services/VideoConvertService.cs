@@ -36,6 +36,8 @@ namespace WhatSearch.Services
         List<ConvertJob> GetJobs();
         /// <summary>取消排隊中的工作，或中止轉檔中的 ffmpeg；找不到回傳 false</summary>
         bool Cancel(string jobId);
+        /// <summary>程式要關閉時呼叫：排隊中的工作標為取消、中止轉檔中的 ffmpeg 並等它清掉暫存檔（最多約 10 秒）。不呼叫的話 ffmpeg 會在程式結束後變成孤兒繼續跑</summary>
+        void Shutdown();
         /// <summary>清掉已結束（完成、失敗、已取消）的紀錄，排隊中與轉換中的不動；回傳清掉幾筆</summary>
         int ClearFinished();
         /// <summary>讀 CUE 檔，回傳拆軌計畫（專輯、曲目、輸出資料夾、已存在幾首）；不合格回傳 null 並說明原因</summary>
@@ -689,6 +691,48 @@ namespace WhatSearch.Services
             {
                 return jobs.RemoveAll(j => j.State != ConvertJob.StatePending && j.State != ConvertJob.StateRunning);
             }
+        }
+
+        public void Shutdown()
+        {
+            List<ConvertJob> running;
+            lock (gate)
+            {
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                foreach (ConvertJob job in jobs.Where(j => j.State == ConvertJob.StatePending))
+                {
+                    job.State = ConvertJob.StateCanceled;
+                    job.FinishedAt = now;
+                }
+                running = jobs.Where(j => j.State == ConvertJob.StateRunning).ToList();
+                foreach (ConvertJob job in running)
+                {
+                    job.CancelRequested = true;
+                }
+                if (running.Count > 0)
+                {
+                    try { current?.Kill(true); } catch { }
+                }
+            }
+            if (running.Count == 0)
+            {
+                return;
+            }
+            logger.Info("程式關閉：中止轉檔中的 ffmpeg（{0} 個工作）", running.Count);
+            // 工作執行緒收到取消後會自己刪暫存檔（xxx.mkv.tmp）並結束；等它做完，最多 10 秒
+            DateTime until = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < until)
+            {
+                lock (gate)
+                {
+                    if (running.All(j => j.State != ConvertJob.StateRunning))
+                    {
+                        return;
+                    }
+                }
+                Thread.Sleep(100);
+            }
+            logger.Warn("程式關閉：等了 10 秒轉檔工作仍未結束，暫存檔可能殘留");
         }
 
         public bool Cancel(string jobId)
