@@ -85,12 +85,14 @@ namespace WhatSearch
                 });
             }
 
-            // 正常關閉（Ctrl+C、服務停止、/admin/shutdown）時，把播放監控還沒寫檔的統計補存。
+            // 正常關閉（Ctrl+C、服務停止、/admin/shutdown）時，把播放監控還沒寫檔的統計補存，並中止轉檔中的 ffmpeg。
             // 用強制結束行程的方式關站不會走到這裡，靠定期存檔（monitor.flushSeconds）兜底
             appLifetime.ApplicationStopping.Register(() =>
             {
                 try { Ioc.Get<IBlacklistService>().Flush(); }
                 catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時補存黑名單失敗"); }
+                try { Ioc.Get<IVideoConvertService>().Shutdown(); }
+                catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時中止轉檔失敗"); }
                 try { Ioc.Get<IPlaybackMonitorService>().Flush(); }
                 catch (Exception ex) { NLog.LogManager.GetLogger("Shutdown").Warn(ex, "關閉時補存播放監控失敗"); }
             });
