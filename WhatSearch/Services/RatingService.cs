@@ -23,6 +23,10 @@ namespace WhatSearch.Services
         RatingInfo Resolve(string folderName, string user);
         /// <summary>設定這位使用者的評分（0 = 未評分），key 為 Resolve 回傳的 Key</summary>
         void Set(string key, double rating, string user);
+        /// <summary>這位使用者對這個作品（key 為 Resolve 回傳的 Key）寫的一句話短評；沒有是 null</summary>
+        string GetNote(string key, string user);
+        /// <summary>設定短評（空白 = 刪除）；超過 NoteMaxLength 的部分會截掉。短評存在 data/ratings.notes.json，每人一份，只有自己看得到</summary>
+        void SetNote(string key, string note, string user);
         /// <summary>這個資料夾是電影資料夾（在 rating.movies 設定的分享根與層數）；同時是動畫資料夾時一律算動畫（回傳 false）</summary>
         bool IsMovieFolder(string folderFullPath);
         /// <summary>這個資料夾位在啟用專輯評分的分享根底下，而且不是分享根本身、也不是專輯裡的光碟或附屬資料夾（Disc 1、Scans…）；還要由呼叫端確認它是專輯</summary>
@@ -78,6 +82,114 @@ namespace WhatSearch.Services
         readonly SystemConfig config = Ioc.GetConfig();
         Dictionary<string, double> cache;                                   // 舊的共用評分（ratings.json）
         Dictionary<string, Dictionary<string, double>> userCache;           // 使用者 → { key: 評分 }（ratings.users.json）
+        Dictionary<string, Dictionary<string, string>> noteCache;           // 使用者 → { key: 短評 }（ratings.notes.json）
+
+        /// <summary>短評最多幾個字</summary>
+        public const int NoteMaxLength = 100;
+
+        static string NotesPath()
+        {
+            return Helper.GetRelativePath("data", "ratings.notes.json");
+        }
+
+        // 呼叫端要自己持有 thisLock
+        Dictionary<string, Dictionary<string, string>> LoadNotes()
+        {
+            if (noteCache != null)
+            {
+                return noteCache;
+            }
+            noteCache = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = NotesPath();
+                if (File.Exists(path))
+                {
+                    var loaded = JsonHelper.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path));
+                    if (loaded != null)
+                    {
+                        foreach (var kv in loaded)
+                        {
+                            noteCache[kv.Key] = kv.Value == null ? new Dictionary<string, string>(StringComparer.Ordinal) : new Dictionary<string, string>(kv.Value, StringComparer.Ordinal);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "讀取 ratings.notes.json 失敗，以空白資料開始");
+            }
+            return noteCache;
+        }
+
+        public string GetNote(string key, string user)
+        {
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(user))
+            {
+                return null;
+            }
+            lock (thisLock)
+            {
+                Dictionary<string, string> mine;
+                string note;
+                if (LoadNotes().TryGetValue(user, out mine) && mine.TryGetValue(key, out note))
+                {
+                    return note;
+                }
+                return null;
+            }
+        }
+
+        public void SetNote(string key, string note, string user)
+        {
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(user))
+            {
+                return;
+            }
+            // 換行與連續空白收成一個空格，短評只放一行
+            note = SpaceRegex.Replace(note ?? string.Empty, " ").Trim();
+            if (note.Length > NoteMaxLength)
+            {
+                note = note.Substring(0, NoteMaxLength);
+            }
+            lock (thisLock)
+            {
+                var all = LoadNotes();
+                Dictionary<string, string> mine;
+                if (all.TryGetValue(user, out mine) == false)
+                {
+                    if (note.Length == 0)
+                    {
+                        return;
+                    }
+                    mine = new Dictionary<string, string>(StringComparer.Ordinal);
+                    all[user] = mine;
+                }
+                if (note.Length == 0)
+                {
+                    mine.Remove(key);
+                }
+                else
+                {
+                    mine[key] = note;
+                }
+                SaveNotes(all);
+            }
+        }
+
+        // 呼叫端要自己持有 thisLock
+        void SaveNotes(Dictionary<string, Dictionary<string, string>> all)
+        {
+            try
+            {
+                SafeFile.WriteAllTextAtomic(NotesPath(), JsonHelper.Serialize(all, indented: true));
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "寫入 ratings.notes.json 失敗");
+                throw;
+            }
+        }
 
         static string DataPath()
         {
@@ -514,6 +626,17 @@ namespace WhatSearch.Services
             }
             lock (thisLock)
             {
+                // 短評跟著清掉（不算在回傳的評分筆數裡）
+                var notes = LoadNotes();
+                var noteHit = notes.Keys.Where(k => names.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (noteHit.Count > 0)
+                {
+                    foreach (string k in noteHit)
+                    {
+                        notes.Remove(k);
+                    }
+                    SaveNotes(notes);
+                }
                 var users = LoadUsers();
                 var hit = users.Keys.Where(k => names.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
                 if (hit.Count == 0)
@@ -637,6 +760,23 @@ namespace WhatSearch.Services
                 if (usersChanged)
                 {
                     SaveUsers(users);
+                }
+                // 短評也跟著走（新名稱已有短評就保留新的、舊的不動）
+                var notes = LoadNotes();
+                bool notesChanged = false;
+                foreach (var kv in notes)
+                {
+                    string text;
+                    if (kv.Value.TryGetValue(oldKey, out text) && kv.Value.ContainsKey(newKey) == false)
+                    {
+                        kv.Value.Remove(oldKey);
+                        kv.Value[newKey] = text;
+                        notesChanged = true;
+                    }
+                }
+                if (notesChanged)
+                {
+                    SaveNotes(notes);
                 }
             }
         }

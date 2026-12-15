@@ -194,7 +194,7 @@ namespace WhatSearch.WebAPIs
                     ratingService.Apply(self, folderPath, me);
                     RatingInfo animeInfo = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
                     UnplayableInfo mark = unplayableService.Get(animeInfo.Key);
-                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
+                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), note = ratingService.GetNote(animeInfo.Key, me), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
                 }
                 else if (User.IsInRole("Admin") && ratingService.IsMovieFolder(folderPath))
                 {
@@ -1111,6 +1111,33 @@ namespace WhatSearch.WebAPIs
             return new { ok = true, rating = model.rating };
         }
 
+        /// <summary>設定自己對這部動畫的一句話短評（空白 = 刪除）；只有自己看得到，需登入，且該資料夾必須是可評分的動畫</summary>
+        [HttpPost]
+        [Route("api/ratingnote")]
+        public dynamic SetRatingNote([FromBody] RatingNoteInputModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || string.IsNullOrEmpty(model.id))
+            {
+                return BadRequest("參數錯誤");
+            }
+            string folderPath = fimgr.GetPath(model.id);
+            if (string.IsNullOrEmpty(folderPath) || Directory.Exists(folderPath) == false)
+            {
+                return NotFound("找不到這個資料夾");
+            }
+            if (ratingService.IsRateable(folderPath) == false)
+            {
+                return BadRequest("這個資料夾不支援短評");
+            }
+            RatingInfo info = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
+            ratingService.SetNote(info.Key, model.note, User.Identity.Name);
+            return new { ok = true, note = ratingService.GetNote(info.Key, User.Identity.Name) };
+        }
+
         /// <summary>目前會員的最愛 id（前端用來標示愛心；不解析檔案，很便宜）</summary>
         [HttpGet]
         [Route("api/favorites")]
@@ -1638,6 +1665,12 @@ namespace WhatSearch.WebAPIs
         {
             public string id { get; set; }
             public double rating { get; set; }
+        }
+
+        public class RatingNoteInputModel
+        {
+            public string id { get; set; }
+            public string note { get; set; }
         }
 
         public class PinInputModel

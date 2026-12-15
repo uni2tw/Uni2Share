@@ -107,6 +107,13 @@ api.setRating = function(id, rating) {
         rating: rating
     });
 }
+// 動畫的一句話短評（自己看得到；空白 = 刪除）；id 是資料夾 id
+api.setRatingNote = function(id, note) {
+    return axios.post('/api/ratingnote', {
+        id: id,
+        note: note
+    });
+}
 // 站內「新上架」：清單（不標已讀）與標示已讀
 api.news = function() {
     return axios.get('/api/news');

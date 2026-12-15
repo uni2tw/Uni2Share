@@ -769,6 +769,18 @@
                 <i class="fa fa-link"></i> 關聯推薦<span v-if="currentRating.related > 0"> ({{ currentRating.related }})</span>
             </button>
         </div>
+        <div v-if="currentRating && currentRating.kind === 'anime' && isLoggedIn === true" style="padding:4px 5px 0; font-size:13px;">
+            <div v-if="noteEdit !== null" style="display:flex; align-items:center; gap:6px;">
+                <input type="text" class="form-control form-control-sm" style="max-width:420px;" maxlength="100" placeholder="一句話短評（只有自己看得到）"
+                    v-model="noteEdit" v-on:keydown.enter.prevent="vm_saveNote()" v-on:keydown.esc.prevent="vm_cancelNote()" id="noteInput" />
+                <button type="button" class="btn btn-sm btn-success" v-on:click="vm_saveNote()">儲存</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" v-on:click="vm_cancelNote()">取消</button>
+            </div>
+            <span v-else-if="currentRating.note" style="color:#555; cursor:pointer; word-break:break-all;" title="點一下修改" v-on:click="vm_editNote()">
+                <i class="fa fa-pencil" style="color:#aaa;"></i> {{ currentRating.note }}
+            </span>
+            <a v-else href="javascript:void(0)" style="color:#999;" v-on:click="vm_editNote()"><i class="fa fa-pencil"></i> 寫短評</a>
+        </div>
         <div v-if="currentRating && currentRating.kind === 'anime' && currentRating.unplayable" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px;">
             <span class="unplay-tag" style="margin-left:0;"><i class="fa fa-ban"></i> 無法播放</span>
             <span style="font-size:12px; color:#888;">管理者已標註這部可能無法播放（{{ currentRating.unplayable_by }}，{{ vm_unplayDate(currentRating.unplayable_time) }}），仍可點進去試播</span>
@@ -1745,6 +1757,7 @@
                     noteSaving: false,
                     noteError: '',
                     ratingPicker: null,
+                    noteEdit: null,
                     sortMode: 'default',
                     sortFolderId: '',
                     ratingFilter: 'all',
@@ -2643,6 +2656,43 @@
                             this.redirectToLogin('');
                         } else {
                             alert('儲存評分失敗，請稍後再試');
+                        }
+                    });
+                },
+                // 一句話短評：點「寫短評」或點現有的短評就地編輯
+                vm_editNote: function () {
+                    this.noteEdit = (this.currentRating && this.currentRating.note) || '';
+                    this.$nextTick(() => {
+                        let el = document.getElementById('noteInput');
+                        if (el) { el.focus(); }
+                    });
+                },
+                vm_cancelNote: function () {
+                    this.noteEdit = null;
+                },
+                vm_saveNote: function () {
+                    let cr = this.currentRating;
+                    if (!cr || this.noteEdit === null) {
+                        return;
+                    }
+                    let text = this.noteEdit.trim();
+                    this.noteEdit = null;
+                    if (text === (cr.note || '')) {
+                        return;
+                    }
+                    let old = cr.note;
+                    cr.note = text || null;
+                    api.setRatingNote(cr.id, text).then(res => {
+                        if (this.currentRating === cr) {
+                            cr.note = res.data.note || null;
+                        }
+                    }).catch(err => {
+                        cr.note = old;
+                        let st = err && err.response ? err.response.status : 0;
+                        if (st === 401) {
+                            this.redirectToLogin('');
+                        } else {
+                            alert('儲存短評失敗，請稍後再試');
                         }
                     });
                 },
@@ -6001,6 +6051,7 @@
 
                     this.newsView = false;
                     this.currentRating = res.current || null;
+                    this.noteEdit = null;
                     this.magnetJobs = [];
                     this.$nextTick(() => { this.vm_loadMagnetJobs(); });
                     this.albumNote = res.note || null;
