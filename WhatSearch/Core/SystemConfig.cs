@@ -137,6 +137,10 @@ namespace WhatSearch.Core
             {
                 result.Access.AllowCountries = new List<string>();
             }
+            if (result.Access.AllowIps == null)
+            {
+                result.Access.AllowIps = new List<string>();
+            }
             if (result.Monitor == null)
             {
                 result.Monitor = new MonitorConfig();
@@ -387,13 +391,19 @@ namespace WhatSearch.Core
 
     /// <summary>
     /// 來源國家白名單：allowCountries 有值時，只有這些國家（兩碼國碼，例如 TW）的來源 IP 能連線，其他國家與查不到國家的 IP 一律直接斷線（不回內容）。
-    /// 本機與內網位址永遠放行；國家資料（data/ip-country.json）還沒下載時不擋，免得整站打不開。留空就不限制。
+    /// 本機與內網位址永遠放行，allowIps 裡的 IP 或網段不管哪個國家也放行；國家資料（data/ip-country.json）還沒下載時不擋，免得整站打不開。留空就不限制。
     /// 國家是用 data/ip-country.json 推測的，不一定準；自己人在國外時會被擋，需改設定或用 VPN
     /// </summary>
     public class AccessConfig
     {
         [JsonPropertyName("allowCountries")]
         public List<string> AllowCountries { get; set; } = new List<string>();
+        /// <summary>
+        /// 不管國家，一律放行的來源 IP（單一 IP 或 a.b.c.d/nn、IPv6 前綴），例如自己 VPN 的出口 IP。
+        /// 只在 allowCountries 有值（白名單啟用）時才有意義；allowCountries 留空就不限制，這份清單也不會單獨變成「只允許這些 IP」
+        /// </summary>
+        [JsonPropertyName("allowIps")]
+        public List<string> AllowIps { get; set; } = new List<string>();
     }
 
     /// <summary>
