@@ -146,6 +146,7 @@ namespace WhatSearch.Controllers
                 fence = new
                 {
                     allow = allowCountries,
+                    allowIps = (Ioc.GetConfig().Access?.AllowIps ?? new List<string>()).Count(s => string.IsNullOrWhiteSpace(s) == false),
                     active = allowCountries.Count > 0 && geo.Loaded,
                     total = fence.Total,
                     today = fence.Today,

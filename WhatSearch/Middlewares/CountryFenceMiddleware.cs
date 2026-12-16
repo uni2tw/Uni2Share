@@ -11,7 +11,7 @@ namespace WhatSearch.Middlewares
 {
     /// <summary>
     /// 國家白名單：config 的 access.allowCountries 有值時，來源 IP 不在這些國家（或查不到國家）的連線直接斷線，
-    /// 不回任何內容、也不進異常請求與黑名單的記錄。本機與內網位址永遠放行；國家資料還沒載入時不擋。
+    /// 不回任何內容、也不進異常請求與黑名單的記錄。本機、內網位址與 access.allowIps 裡的 IP／網段永遠放行；國家資料還沒載入時不擋。
     /// 判斷失敗就放行，不能因為這道檢查壞掉讓整個站打不開
     /// </summary>
     public class CountryFenceMiddleware
@@ -60,7 +60,7 @@ namespace WhatSearch.Middlewares
                 if (allow != null && allow.Count > 0 && service.GetInfo().Loaded)
                 {
                     string ip = ClientIpResolver.Resolve(context, config.Abnormal == null ? null : config.Abnormal.TrustedProxies);
-                    if (string.IsNullOrEmpty(ip) == false && service.IsPrivate(ip) == false)
+                    if (string.IsNullOrEmpty(ip) == false && service.IsPrivate(ip) == false && ClientIpResolver.InList(ip, config.Access.AllowIps) == false)
                     {
                         string cc = service.Lookup(ip);
                         blocked = cc == null || allow.Any(a => string.Equals(a == null ? null : a.Trim(), cc, StringComparison.OrdinalIgnoreCase)) == false;

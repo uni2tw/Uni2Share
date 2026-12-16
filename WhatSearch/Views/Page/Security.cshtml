@@ -254,7 +254,7 @@
                 <b>國家白名單</b>：
                 <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用</span>
                 <template v-else>
-                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}，其餘直接斷線。</span>
+                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}<span v-if="data.fence.allowIps > 0">（另放行 {{ data.fence.allowIps }} 個指定 IP／網段）</span>，其餘直接斷線。</span>
                     <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但沒有 IP 國家資料，尚未生效。</span>
                     已擋 <b>{{ data.fence.total.toLocaleString() }}</b> 次（今天 <b>{{ data.fence.today.toLocaleString() }}</b>，重啟歸零）<span v-if="data.fence.lastTime">；最近 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>
                 </template>
