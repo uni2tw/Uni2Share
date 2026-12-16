@@ -27,6 +27,10 @@ namespace WhatSearch.Services
         string GetReadyFile(string fullPath);
         /// <summary>把這個檔案移到佇列最前面（使用者點了還沒轉好的那首）</summary>
         void Prioritize(string fullPath);
+        /// <summary>程式啟動時呼叫：刪掉轉檔快取資料夾裡上次中途結束留下的 .tmp 半成品（沒啟用就什麼都不做）。被舊的 ffmpeg 佔住刪不掉的會在記錄檔留警告</summary>
+        void CleanStaleTemp();
+        /// <summary>程式要關閉時呼叫：清掉佇列、中止轉檔中的 ffmpeg 並等它們刪掉 .tmp（最多約 10 秒）。不呼叫的話 ffmpeg 會在程式結束後變成孤兒繼續跑</summary>
+        void Shutdown();
         /// <summary>轉檔快取目前佔用的位元組（沒啟用為 0；最多 30 秒更新一次，不會每次都掃資料夾）</summary>
         long CacheBytes { get; }
         /// <summary>轉檔快取的上限位元組（config 的 maxCacheGB）</summary>
@@ -52,6 +56,8 @@ namespace WhatSearch.Services
         readonly HashSet<string> queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);       // 佇列中或轉檔中（key = 完整路徑）
         readonly Dictionary<string, DateTime> failed = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         readonly List<Thread> workers = new List<Thread>();
+        readonly List<Process> running = new List<Process>();        // 轉檔中的 ffmpeg（關閉時要中止）
+        volatile bool shuttingDown;
         bool started;
         string cacheFolder;
 
@@ -126,6 +132,67 @@ namespace WhatSearch.Services
             }
         }
 
+        public void CleanStaleTemp()
+        {
+            if (Enabled == false)
+            {
+                return;
+            }
+            try
+            {
+                int deleted = 0;
+                int locked = 0;
+                foreach (string tmp in Directory.GetFiles(CacheFolder(), "*.tmp"))
+                {
+                    try { File.Delete(tmp); deleted++; }
+                    catch { locked++; }        // 通常是上次留下的 ffmpeg 還在寫它
+                }
+                if (deleted > 0 || locked > 0)
+                {
+                    logger.Info("清理轉檔暫存檔：刪除 {0} 個{1}", deleted, locked > 0 ? "，" + locked + " 個被佔用刪不掉（可能有舊的 ffmpeg 還在跑，到工作管理員結束它）" : string.Empty);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "清理轉檔暫存檔失敗");
+            }
+        }
+
+        public void Shutdown()
+        {
+            List<Process> procs;
+            lock (gate)
+            {
+                shuttingDown = true;
+                queue.Clear();
+                queued.Clear();
+                procs = running.ToList();
+            }
+            if (procs.Count == 0)
+            {
+                return;
+            }
+            logger.Info("程式關閉：中止轉檔中的 ffmpeg（{0} 個）", procs.Count);
+            foreach (Process p in procs)
+            {
+                try { p.Kill(true); } catch { }
+            }
+            // 工作執行緒看到 ffmpeg 結束後會自己刪 .tmp；等它們做完，最多 10 秒
+            DateTime until = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < until)
+            {
+                lock (gate)
+                {
+                    if (running.Count == 0)
+                    {
+                        return;
+                    }
+                }
+                Thread.Sleep(100);
+            }
+            logger.Warn("程式關閉：等了 10 秒轉檔仍未結束，暫存檔可能殘留");
+        }
+
         void EnsureStarted()
         {
             if (started)
@@ -133,17 +200,6 @@ namespace WhatSearch.Services
                 return;
             }
             started = true;
-            try
-            {
-                foreach (string tmp in Directory.GetFiles(CacheFolder(), "*.tmp"))
-                {
-                    try { File.Delete(tmp); } catch { }        // 上次中途結束留下的半成品
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, "清理轉檔暫存檔失敗");
-            }
             int n = Math.Max(1, Math.Min(config.Transcode.Concurrency, 8));
             for (int i = 0; i < n; i++)
             {
@@ -353,8 +409,19 @@ namespace WhatSearch.Services
             {
                 psi.ArgumentList.Add(a);
             }
-            using (Process p = Process.Start(psi))
+            Process proc;
+            lock (gate)
             {
+                if (shuttingDown)
+                {
+                    return false;
+                }
+                proc = Process.Start(psi);
+                running.Add(proc);
+            }
+            try
+            {
+                Process p = proc;
                 try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                 // 兩個輸出都要有人讀，不然 ffmpeg 寫滿緩衝區會卡住
                 StringBuilder err = new StringBuilder();
@@ -373,9 +440,20 @@ namespace WhatSearch.Services
                 if (p.ExitCode != 0 || File.Exists(tmp) == false || new FileInfo(tmp).Length == 0)
                 {
                     try { File.Delete(tmp); } catch { }
-                    logger.Warn("FLAC 轉檔失敗 {0}：ffmpeg 結束碼 {1} {2}", path, p.ExitCode, err.ToString().Trim());
+                    if (shuttingDown == false)
+                    {
+                        logger.Warn("FLAC 轉檔失敗 {0}：ffmpeg 結束碼 {1} {2}", path, p.ExitCode, err.ToString().Trim());
+                    }
                     return false;
                 }
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    running.Remove(proc);
+                }
+                proc.Dispose();
             }
             File.Move(tmp, final);
             logger.Info("FLAC 轉檔完成 {0}：{1} -> {2}，耗時 {3}ms", path,
