@@ -63,6 +63,7 @@ namespace WhatSearch
             Ioc.Get<IReseekFolderJob>().Start();
             Ioc.Get<INewsService>().Start();
             Ioc.Get<IMagnetService>().Start();
+            Ioc.Get<ITranscodeService>().CleanStaleTemp();
             Ioc.Get<IRatingService>().StartWatch();
             Ioc.Get<IFavoriteService>().StartWatch();
             IWebHostBuilder webHostBuilder = WebHost.CreateDefaultBuilder(args)
