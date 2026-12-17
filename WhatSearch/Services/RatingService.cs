@@ -25,7 +25,7 @@ namespace WhatSearch.Services
         void Set(string key, double rating, string user);
         /// <summary>這位使用者對這個作品（key 為 Resolve 回傳的 Key）寫的一句話短評；沒有是 null</summary>
         string GetNote(string key, string user);
-        /// <summary>設定短評（空白 = 刪除）；超過 NoteMaxLength 的部分會截掉。短評存在 data/ratings.notes.json，每人一份，只有自己看得到</summary>
+        /// <summary>設定短評（空白 = 刪除；可多行，最多 NoteMaxLength 字，換行也算一個字）；超過 NoteMaxLength 的部分會截掉。短評存在 data/ratings.notes.json，每人一份，只有自己看得到</summary>
         void SetNote(string key, string note, string user);
         /// <summary>這個資料夾是電影資料夾（在 rating.movies 設定的分享根與層數）；同時是動畫資料夾時一律算動畫（回傳 false）</summary>
         bool IsMovieFolder(string folderFullPath);
@@ -85,7 +85,7 @@ namespace WhatSearch.Services
         Dictionary<string, Dictionary<string, string>> noteCache;           // 使用者 → { key: 短評 }（ratings.notes.json）
 
         /// <summary>短評最多幾個字</summary>
-        public const int NoteMaxLength = 100;
+        public const int NoteMaxLength = 200;
 
         static string NotesPath()
         {
@@ -146,8 +146,10 @@ namespace WhatSearch.Services
             {
                 return;
             }
-            // 換行與連續空白收成一個空格，短評只放一行
-            note = SpaceRegex.Replace(note ?? string.Empty, " ").Trim();
+            // 保留換行：統一成 \n、每行去掉行尾空白、連續空行最多留一行、頭尾去空白
+            note = (note ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+            note = Regex.Replace(note, @"[ \t\u3000]+(?=\n)", string.Empty);
+            note = Regex.Replace(note, @"\n{3,}", "\n\n").Trim();
             if (note.Length > NoteMaxLength)
             {
                 note = note.Substring(0, NoteMaxLength);
