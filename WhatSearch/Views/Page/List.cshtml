@@ -770,15 +770,22 @@
             </button>
         </div>
         <div v-if="currentRating && currentRating.kind === 'anime' && isLoggedIn === true" style="padding:4px 5px 0; font-size:13px;">
-            <div v-if="noteEdit !== null" style="display:flex; align-items:center; gap:6px;">
-                <input type="text" class="form-control form-control-sm" style="max-width:420px;" maxlength="100" placeholder="一句話短評（只有自己看得到）"
-                    v-model="noteEdit" v-on:keydown.enter.prevent="vm_saveNote()" v-on:keydown.esc.prevent="vm_cancelNote()" id="noteInput" />
-                <button type="button" class="btn btn-sm btn-success" v-on:click="vm_saveNote()">儲存</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" v-on:click="vm_cancelNote()">取消</button>
+            <div v-if="noteEdit !== null" style="max-width:520px;">
+                <textarea class="form-control form-control-sm" rows="3" maxlength="200" placeholder="短評（只有自己看得到，最多 200 字，可換行）"
+                    v-model="noteEdit" v-on:keydown.ctrl.enter.prevent="vm_saveNote()" v-on:keydown.esc.prevent="vm_cancelNote()" id="noteInput" style="resize:vertical;"></textarea>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
+                    <button type="button" class="btn btn-sm btn-success" v-on:click="vm_saveNote()">儲存</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" v-on:click="vm_cancelNote()">取消</button>
+                    <span style="font-size:12px; color:#999;">{{ noteEdit.length }} / 200　Ctrl+Enter 儲存、Esc 取消</span>
+                </div>
             </div>
-            <span v-else-if="currentRating.note" style="color:#555; cursor:pointer; word-break:break-all;" title="點一下修改" v-on:click="vm_editNote()">
-                <i class="fa fa-pencil" style="color:#aaa;"></i> {{ currentRating.note }}
-            </span>
+            <div v-else-if="currentRating.note" style="display:flex; align-items:flex-start; gap:6px; max-width:520px;">
+                <a href="javascript:void(0)" style="color:#aaa; flex:none;" title="修改短評" v-on:click="vm_editNote()"><i class="fa fa-pencil"></i></a>
+                <div style="flex:1 1 auto; min-width:0;">
+                    <div id="noteText" :style="noteExpanded ? 'white-space:pre-wrap; word-break:break-all; color:#555;' : 'white-space:pre-wrap; word-break:break-all; color:#555; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;'">{{ currentRating.note }}</div>
+                    <a v-if="noteOverflow || noteExpanded" href="javascript:void(0)" style="font-size:12px; color:#0d6efd;" v-on:click="vm_toggleNote()">{{ noteExpanded ? '收合' : '展開' }}</a>
+                </div>
+            </div>
             <a v-else href="javascript:void(0)" style="color:#999;" v-on:click="vm_editNote()"><i class="fa fa-pencil"></i> 寫短評</a>
         </div>
         <div v-if="currentRating && currentRating.kind === 'anime' && currentRating.unplayable" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px;">
@@ -1758,6 +1765,8 @@
                     noteError: '',
                     ratingPicker: null,
                     noteEdit: null,
+                    noteExpanded: false,
+                    noteOverflow: false,
                     sortMode: 'default',
                     sortFolderId: '',
                     ratingFilter: 'all',
@@ -2478,7 +2487,7 @@
                 });
                 window.addEventListener('pageshow', () => { this.vm_tryResumeAfterInterruption(); });
                 this.vm_navHeight();
-                window.addEventListener('resize', () => { this.vm_navHeight(); });
+                window.addEventListener('resize', () => { this.vm_navHeight(); this.vm_measureNote(); });
                 // 使用者自己捲動畫面（滾輪、觸控、翻頁鍵）時記下時間：換歌時 8 秒內不自動捲動，避免把正在瀏覽別處的人拉走
                 let markUserScroll = () => { this.lastUserScrollAt = Date.now(); };
                 window.addEventListener('wheel', markUserScroll, { passive: true });
@@ -2669,6 +2678,19 @@
                 },
                 vm_cancelNote: function () {
                     this.noteEdit = null;
+                    this.$nextTick(() => { this.vm_measureNote(); });
+                },
+                vm_toggleNote: function () {
+                    this.noteExpanded = !this.noteExpanded;
+                    this.$nextTick(() => { this.vm_measureNote(); });
+                },
+                // 短評是否超過 3 行（收合狀態下量高度；展開時保留原本的判斷，讓「收合」鈕一直在）
+                vm_measureNote: function () {
+                    if (this.noteExpanded) {
+                        return;
+                    }
+                    let el = document.getElementById('noteText');
+                    this.noteOverflow = !!el && el.scrollHeight > el.clientHeight + 1;
                 },
                 vm_saveNote: function () {
                     let cr = this.currentRating;
@@ -2678,13 +2700,17 @@
                     let text = this.noteEdit.trim();
                     this.noteEdit = null;
                     if (text === (cr.note || '')) {
+                        this.$nextTick(() => { this.vm_measureNote(); });
                         return;
                     }
                     let old = cr.note;
                     cr.note = text || null;
+                    this.noteExpanded = false;
+                    this.$nextTick(() => { this.vm_measureNote(); });
                     api.setRatingNote(cr.id, text).then(res => {
                         if (this.currentRating === cr) {
                             cr.note = res.data.note || null;
+                            this.$nextTick(() => { this.vm_measureNote(); });
                         }
                     }).catch(err => {
                         cr.note = old;
@@ -6052,6 +6078,8 @@
                     this.newsView = false;
                     this.currentRating = res.current || null;
                     this.noteEdit = null;
+                    this.noteExpanded = false;
+                    this.$nextTick(() => { this.vm_measureNote(); });
                     this.magnetJobs = [];
                     this.$nextTick(() => { this.vm_loadMagnetJobs(); });
                     this.albumNote = res.note || null;
