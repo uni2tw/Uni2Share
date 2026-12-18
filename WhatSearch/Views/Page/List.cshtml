@@ -339,6 +339,7 @@
         scrollbar-width: none;
     }
     .np-scroll::-webkit-scrollbar { display: none; }
+    .np-info { cursor: pointer; }
     .np-scroll.np-can-scroll { cursor: grab; }
     .np-scroll.np-dragging { cursor: grabbing; user-select: none; }
     /* 播放列進度條：放在播放列最上面（遠離螢幕底部的手勢區），滑塊加大好拖 */
@@ -1143,7 +1144,7 @@
             <button type="button" class="btn" :class="resumeHint ? 'btn-success' : 'btn-outline-light'" v-on:click="vm_togglePause()" style="margin-right:10px; min-width:44px; min-height:44px;">
                 <i class="fa" :class="nowPlaying.paused ? 'fa-play' : 'fa-pause'"></i>
             </button>
-            <div style="flex-grow:1; overflow:hidden; margin-right:10px;">
+            <div class="np-info" style="flex-grow:1; overflow:hidden; margin-right:10px;" title="回到曲目列表" v-on:click="vm_npInfoClick($event)">
                 <div class="np-scroll" v-drag-scroll="nowPlaying.id">{{ nowPlaying.title }}</div>
                 <div v-if="resumeHint" style="font-size:11px; color:#8fd19e;">被其他 App 打斷了，點一下播放鍵繼續</div>
                 <div v-if="audioRetryHint" style="font-size:11px; color:#ffd54f;">{{ audioRetryHint }}</div>
@@ -2924,6 +2925,17 @@
                     (discs || []).forEach(d => mark(d.items));
                 },
                 // 把播放中那首選取並捲到畫面中間
+                // 點播放列的曲名／演出者：回到正在播放的曲目列表（同一個資料夾就捲到那一首，不然先進去那個資料夾）；拖曳看長曲名放開手不算
+                vm_npInfoClick: function (e) {
+                    let sc = e && e.target && e.target.closest ? e.target.closest('.np-scroll') : null;
+                    if (sc && sc.__dsMoved) {
+                        sc.__dsMoved = false;
+                        return;
+                    }
+                    if (this.nowPlaying.id) {
+                        this.vm_goPlayingFolder();
+                    }
+                },
                 vm_revealPlaying: function () {
                     if (this.nowPlaying.id) {
                         this.setSelectedItem(this.nowPlaying.id);
@@ -6818,8 +6830,13 @@
                     }
                     const startX = e.clientX;
                     const startLeft = el.scrollLeft;
+                    el.__dsMoved = false;
                     el.classList.add('np-dragging');
-                    const move = (ev) => { el.scrollLeft = startLeft - (ev.clientX - startX); };
+                    // 拖超過幾個像素就算拖曳，放開後的 click 不當成「點曲名」（見 vm_npInfoClick）
+                    const move = (ev) => {
+                        if (Math.abs(ev.clientX - startX) > 4) { el.__dsMoved = true; }
+                        el.scrollLeft = startLeft - (ev.clientX - startX);
+                    };
                     const up = () => {
                         el.classList.remove('np-dragging');
                         window.removeEventListener('pointermove', move);
