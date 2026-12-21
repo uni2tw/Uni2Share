@@ -35,7 +35,8 @@ namespace WhatSearch.Services
         public void SetIdentityByToken(HttpContext context, string accessToken)
         {
             Member mem = mp.GetMemberByToken(accessToken);
-            if (mem != null && mem.Status == MemberStatus.Active)
+            // 代理人只能用 Bearer token，不收 cookie
+            if (mem != null && mem.IsAgent == false && mem.Status == MemberStatus.Active)
             {
                 var claimIdentity = new ClaimsIdentity(new UserIdentity(mem.Name))
                 {
@@ -49,6 +50,132 @@ namespace WhatSearch.Services
                 context.User = new ClaimsPrincipal();
                 context.User.AddIdentity(claimIdentity);
             }
+        }
+
+        public const string AgentTokenPrefix = "wsa_";
+        public const string AgentRole = "Agent";
+        static readonly System.Text.RegularExpressions.Regex AgentNameRegex = new System.Text.RegularExpressions.Regex("^[A-Za-z0-9_-]{1,30}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        static string NewAgentToken()
+        {
+            byte[] buf = new byte[32];
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(buf);
+            }
+            return AgentTokenPrefix + Convert.ToBase64String(buf).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        static string HashAgentToken(string token)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(token))).Replace("-", string.Empty).ToLowerInvariant();
+            }
+        }
+
+        public bool CreateAgent(string name, string displayName, out string token, out string message)
+        {
+            token = null;
+            message = string.Empty;
+            if (string.IsNullOrWhiteSpace(name) || AgentNameRegex.IsMatch(name) == false)
+            {
+                message = "帳號只能用英文字母、數字、底線、連字號，最多 30 個字";
+                return false;
+            }
+            if (mp.GetMember(name) != null)
+            {
+                message = "此帳號已被使用";
+                return false;
+            }
+            string normalizedDisplayName = name;
+            if (string.IsNullOrWhiteSpace(displayName) == false &&
+                TryNormalizeDisplayName(displayName, out normalizedDisplayName, out message) == false)
+            {
+                return false;
+            }
+            token = NewAgentToken();
+            DateTime now = DateTime.Now;
+            mp.SaveMember(new Member
+            {
+                Name = name,
+                DisplayName = normalizedDisplayName,
+                Status = MemberStatus.Active,
+                IsAdmin = false,
+                IsAgent = true,
+                CreateTime = now,
+                LastAccessTime = now,
+                // 沒有密碼、不發 cookie；給一個沒人知道的隨機值，避免空的權杖被當成「沒有 token 的人」比對到
+                AccessToken = Guid.NewGuid().ToString("N"),
+                AgentTokenHash = HashAgentToken(token),
+                AgentTokenTime = now
+            });
+            logger.Info("新增 AI 代理人 {0}", LogText(name));
+            return true;
+        }
+
+        public bool RegenerateAgentToken(string name, out string token, out string message)
+        {
+            token = null;
+            message = string.Empty;
+            Member mem = mp.GetMember(name);
+            if (mem == null || mem.IsAgent == false)
+            {
+                message = "找不到這個 AI 代理人";
+                return false;
+            }
+            string newToken = NewAgentToken();
+            string hash = HashAgentToken(newToken);
+            DateTime now = DateTime.Now;
+            if (mp.Update(name, m => { m.AgentTokenHash = hash; m.AgentTokenTime = now; }) == false)
+            {
+                message = "找不到這個 AI 代理人";
+                return false;
+            }
+            token = newToken;
+            logger.Info("重新產生 AI 代理人 {0} 的 token", LogText(name));
+            return true;
+        }
+
+        public Member FindAgentByToken(string token)
+        {
+            if (string.IsNullOrEmpty(token) || token.Length > 200 || token.StartsWith(AgentTokenPrefix, StringComparison.Ordinal) == false)
+            {
+                return null;
+            }
+            byte[] want = System.Text.Encoding.ASCII.GetBytes(HashAgentToken(token));
+            Member found = null;
+            foreach (Member m in mp.GetMembers())
+            {
+                if (m.IsAgent == false || string.IsNullOrEmpty(m.AgentTokenHash))
+                {
+                    continue;
+                }
+                // 固定時間比對；每個代理人都比，不因為找到就提早結束
+                if (System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(want, System.Text.Encoding.ASCII.GetBytes(m.AgentTokenHash)) && m.Status == MemberStatus.Active)
+                {
+                    found = m;
+                }
+            }
+            return found;
+        }
+
+        public bool SetIdentityByAgentToken(HttpContext context, string token)
+        {
+            Member mem = FindAgentByToken(token);
+            if (mem == null)
+            {
+                return false;
+            }
+            var claimIdentity = new ClaimsIdentity(new UserIdentity(mem.Name))
+            {
+                Label = mem.DisplayName
+            };
+            claimIdentity.AddClaim(new Claim("Source", "Agent"));
+            claimIdentity.AddClaim(new Claim(ClaimTypes.Role, AgentRole));
+            context.User = new ClaimsPrincipal();
+            context.User.AddIdentity(claimIdentity);
+            return true;
         }
 
         public bool SaveMember(Member mem, out string accessToken)

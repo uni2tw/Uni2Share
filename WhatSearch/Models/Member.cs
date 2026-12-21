@@ -60,6 +60,15 @@ namespace WhatSearch.Models
         /// <summary>密碼連續錯誤太多次而被鎖住：鎖住期間連正確的密碼都不能登入，要由管理者解除（已經登入的裝置不受影響）</summary>
         [JsonPropertyName("locked")]
         public bool Locked { get; set; }
+        /// <summary>AI 代理人帳號：沒有密碼、不能登入，只能用 Authorization: Bearer 的 API token 連線；權限等同會員，但不能用後台、帳號與上傳</summary>
+        [JsonPropertyName("agent")]
+        public bool IsAgent { get; set; }
+        /// <summary>代理人 token 的 SHA-256（小寫 16 進位）；token 本身只在建立或重新產生時顯示一次，不留存</summary>
+        [JsonPropertyName("tokenHash")]
+        public string AgentTokenHash { get; set; }
+        /// <summary>代理人 token 最近一次產生的時間</summary>
+        [JsonPropertyName("tokenAt")]
+        public DateTime? AgentTokenTime { get; set; }
     }
 
     /// <summary>管理頁可以設定的身分：管理者（已啟用）、會員（已啟用）、待啟用（不能登入）</summary>

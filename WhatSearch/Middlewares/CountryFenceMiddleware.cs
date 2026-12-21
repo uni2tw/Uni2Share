@@ -64,6 +64,15 @@ namespace WhatSearch.Middlewares
                     {
                         string cc = service.Lookup(ip);
                         blocked = cc == null || allow.Any(a => string.Equals(a == null ? null : a.Trim(), cc, StringComparison.OrdinalIgnoreCase)) == false;
+                        // 帶有效 AI 代理人 token 的請求不管哪個國家都放行；token 不對的照樣被擋，不洩漏任何訊息
+                        if (blocked)
+                        {
+                            string bearer = UserAuthenticationMiddleware.BearerToken(context);
+                            if (bearer != null && Ioc.Get<WhatSearch.Services.Interfaces.IUserService>().FindAgentByToken(bearer) != null)
+                            {
+                                blocked = false;
+                            }
+                        }
                         if (blocked)
                         {
                             Record(ip, cc);

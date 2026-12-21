@@ -34,6 +34,14 @@ namespace WhatSearch.Services.Interfaces
         bool Login(HttpResponse response, string name, string password, int cookieDays, string clientIp, out string message);
         /// <summary>管理者解除鎖定並把失敗次數歸零；找不到會員回傳 false</summary>
         bool UnlockMember(string name);
+        /// <summary>管理者建立 AI 代理人帳號（沒有密碼、身分是會員、直接啟用）並產生第一組 token；token 只回傳這一次。帳號只能用英數字、底線、連字號（最多 30 字）</summary>
+        bool CreateAgent(string name, string displayName, out string token, out string message);
+        /// <summary>重新產生代理人的 token（舊的立刻失效）；token 只回傳這一次。對象不是代理人時回傳 false</summary>
+        bool RegenerateAgentToken(string name, out string token, out string message);
+        /// <summary>用 API token 找對應的「啟用中」代理人；token 不對、帳號停用、不是代理人都回傳 null</summary>
+        Member FindAgentByToken(string token);
+        /// <summary>依 Authorization: Bearer 的 token 設定身分（角色 Agent，不是管理者）；找不到有效代理人時不設定，回傳 false</summary>
+        bool SetIdentityByAgentToken(HttpContext context, string token);
         /// <summary>刪除會員帳號（只刪帳號本身；他的評分、愛心、置頂等由呼叫端另外清）。找不到回傳 false。已登入的裝置因為存取權杖對不上，下次請求就失效</summary>
         bool DeleteMember(string name);
     }
