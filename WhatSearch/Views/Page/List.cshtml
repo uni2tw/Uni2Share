@@ -908,7 +908,7 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary" style="white-space:nowrap; flex:0 0 auto;" title="複製清單" v-on:click="vm_copyRatingList()">
                     <i class="fa fa-copy"></i> 複製
                 </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" style="white-space:nowrap; flex:0 0 auto;" title="匯出評分圖（S／A／B／C／D／F）" v-on:click="vm_exportTierList()">
+                <button type="button" class="btn btn-sm btn-outline-secondary" style="white-space:nowrap; flex:0 0 auto;" title="匯出評分圖（S／A／B／C／D／F）" v-on:click="vm_exportTierList('season')">
                     <i class="fa" :class="tierBusy ? 'fa-spinner fa-spin' : 'fa-image'"></i> {{ tierBusy ? (tierProgress || '產生中') : '評分圖' }}
                 </button>
             </template>
@@ -1450,8 +1450,11 @@
     <div class="lightbox-overlay" v-if="tierPreview">
         <div class="lightbox-overlay-content" style="background:#fff; color:#222; border-radius:8px; padding:12px 14px; max-height:94%; overflow:auto;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; position:sticky; top:-12px; z-index:2; background:#fff; margin:-12px 0 0; padding:12px 0 8px;">
-                <div style="font-weight:bold;">評分圖（{{ tierPreview.count }} 部）</div>
+                <div style="font-weight:bold;">{{ tierPreview.isYear ? tierPreview.year + ' 全年評分圖（' + tierPreview.seasons + ' 季、' + tierPreview.count + ' 部）' : '評分圖（' + tierPreview.count + ' 部）' }}</div>
                 <div style="display:flex; gap:6px;">
+                    <button v-if="tierPreview.year" type="button" class="btn btn-sm btn-outline-primary" :disabled="tierBusy" v-on:click="vm_exportTierList(tierPreview.isYear ? 'season' : 'year')">
+                        <i class="fa" :class="tierBusy ? 'fa-spinner fa-spin' : 'fa-exchange'"></i> {{ tierBusy ? (tierProgress || '產生中') : (tierPreview.isYear ? '改看本季' : '改看全年') }}
+                    </button>
                     <a class="btn btn-sm btn-success" :href="tierPreview.url" :download="tierPreview.fileName" v-on:click="vm_downloadTier($event)"><i class="fa fa-download"></i> 下載圖片</a>
                     <button type="button" class="btn btn-sm btn-outline-secondary" v-on:click="vm_closeTierPreview()"><i class="fa fa-times"></i></button>
                 </div>
@@ -3394,18 +3397,62 @@
                     if (rating >= 3) { return 'D'; }
                     return 'F';
                 },
-                vm_exportTierList: async function () {
+                // 目前季資料夾（名稱 2026-4 這種）所屬的年份；不是季資料夾回傳 null
+                vm_tierYear: function () {
+                    let n = this.breadcrumbs.length;
+                    if (n < 2) {
+                        return null;
+                    }
+                    let m = /^(\d{4})-\d+/.exec(this.breadcrumbs[n - 1].text || '');
+                    return m ? { year: m[1], parentId: this.breadcrumbs[n - 2].id } : null;
+                },
+                // 全年：上一層裡名稱同年份的所有季資料夾（2026-1、2026-2…），各季已評分的作品合併
+                vm_loadYearRows: async function (info) {
+                    let parent = await api.folder(info.parentId);
+                    let seasons = ((parent.data && parent.data.items) || []).filter(t => new RegExp('^' + info.year + '-\\d+').test(t.title || ''));
+                    seasons.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+                    let rows = [];
+                    for (let i = 0; i < seasons.length; i++) {
+                        this.tierProgress = '讀取 ' + (i + 1) + '/' + seasons.length;
+                        let res = await api.folder(seasons[i].id);
+                        ((res.data && res.data.items) || []).forEach(t => {
+                            if (t.rateable && t.rating > 0) {
+                                rows.push(t);
+                            }
+                        });
+                    }
+                    return { rows: rows, seasons: seasons.length };
+                },
+                vm_exportTierList: async function (scope) {
                     if (this.tierBusy) {
                         return;
                     }
-                    // 不受目前的排序與篩選影響：這個資料夾裡所有已評分的作品，同一等級內依名稱排序
-                    let rows = this.allItems.filter(t => t.rateable && t.rating > 0).slice();
+                    let yearInfo = this.vm_tierYear();
+                    let isYear = scope === 'year' && !!yearInfo;
+                    let rows, seasonCount = 0;
+                    this.tierBusy = true;
+                    if (isYear) {
+                        try {
+                            let r = await this.vm_loadYearRows(yearInfo);
+                            rows = r.rows;
+                            seasonCount = r.seasons;
+                        } catch (e) {
+                            this.tierBusy = false;
+                            this.tierProgress = '';
+                            this.vm_toast('讀取全年資料失敗');
+                            return;
+                        }
+                    } else {
+                        // 不受目前的排序與篩選影響：這個資料夾裡所有已評分的作品，同一等級內依名稱排序
+                        rows = this.allItems.filter(t => t.rateable && t.rating > 0).slice();
+                    }
                     if (rows.length === 0) {
+                        this.tierBusy = false;
+                        this.tierProgress = '';
                         this.vm_toast('目前沒有已評分的作品');
                         return;
                     }
                     rows.sort((a, b) => a.title_plain.localeCompare(b.title_plain, undefined, { numeric: true, sensitivity: 'base' }));
-                    this.tierBusy = true;
                     try {
                         let covers = new Array(rows.length).fill(null);
                         let next = 0, done = 0;
@@ -3419,7 +3466,7 @@
                         };
                         await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker));
                         let last = this.breadcrumbs.length ? this.breadcrumbs[this.breadcrumbs.length - 1] : null;
-                        let season = (last && last.text) ? last.text : '動畫';
+                        let season = isYear ? yearInfo.year : ((last && last.text) ? last.text : '動畫');
                         let blob = await this.vm_drawTierBlob(rows, covers);
                         if (!blob) {
                             this.vm_toast('產生圖片失敗');
@@ -3431,7 +3478,10 @@
                             blob: blob,
                             fileName: season.replace(/[\\/:*?"<>|]/g, '_') + '-評分表.png',
                             count: rows.length,
-                            missing: covers.filter(c => !c).length
+                            missing: covers.filter(c => !c).length,
+                            year: yearInfo ? yearInfo.year : null,
+                            isYear: isYear,
+                            seasons: seasonCount
                         };
                     } catch (e) {
                         this.vm_toast('產生圖片失敗');
