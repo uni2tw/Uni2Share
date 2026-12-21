@@ -136,14 +136,7 @@
                             fallback();
                         }
                     },
-                    // ----- AI 代理人：新增、重新產生 token（token 只顯示一次，伺服器只存雜湊；password 欄位借來放 token，好共用複製） -----
-                    vm_openAgent: function () {
-                        this.agentDlg = { mode: 'create', name: '', display: '', password: '', member: null, done: false, saving: false, error: '', copied: false, copyFailed: false };
-                        this.$nextTick(function () {
-                            var el = document.querySelector('.agent-name-input');
-                            if (el) { el.focus(); }
-                        });
-                    },
+                    // ----- AI 代理人：重新產生 token（新增在「新增帳號」對話框；token 只顯示一次，伺服器只存雜湊；password 欄位借來放 token，好共用複製） -----
                     vm_openRegen: function (member) {
                         this.agentDlg = { mode: 'regen', name: member.name, display: member.display, password: '', member: member, done: false, saving: false, error: '', copied: false, copyFailed: false };
                     },
@@ -159,24 +152,14 @@
                         if (!a || a.done || a.saving) {
                             return;
                         }
-                        if (a.mode === 'create' && (!a.name || a.name.trim().length === 0)) {
-                            a.error = '帳號不可空白';
-                            return;
-                        }
                         a.error = '';
                         a.saving = true;
-                        var req = a.mode === 'create'
-                            ? axios.post('/admin/addAgent', { 'name': a.name.trim(), 'displayName': a.display })
-                            : axios.post('/admin/regenAgentToken', { 'name': a.name });
-                        req.then(function (res) {
+                        axios.post('/admin/regenAgentToken', { 'name': a.name }).then(function (res) {
                             var data = res.data || {};
                             if (data.success === 1 && data.token) {
                                 a.password = data.token;
                                 a.done = true;
-                                if (a.mode === 'create' && data.member) {
-                                    var m = data.member;
-                                    self.members.unshift(Object.assign({}, m, { role: 'member', savedRole: 'member', saving: false, order: -1 }));
-                                } else if (a.member && data.tokenAt) {
+                                if (a.member && data.tokenAt) {
                                     a.member.tokenAt = data.tokenAt;
                                 }
                                 self.vm_showAlert(data.message || '完成');
@@ -201,9 +184,9 @@
                             }
                         }
                     },
-                    // ----- 新增會員 -----
+                    // ----- 新增帳號（一般會員或 AI 代理人；代理人沒有密碼，建立後顯示的是 token，借 password 欄位放，好共用複製） -----
                     vm_openAdd: function () {
-                        this.adding = { name: '', display: '', role: 'member', password: this.vm_randomPassword(), done: false, saving: false, error: '', copied: false, copyFailed: false };
+                        this.adding = { kind: 'member', name: '', display: '', role: 'member', password: this.vm_randomPassword(), done: false, saving: false, error: '', copied: false, copyFailed: false };
                         this.$nextTick(function () {
                             var el = document.querySelector('.add-name-input');
                             if (el) { el.focus(); }
@@ -213,7 +196,7 @@
                         this.adding = null;
                     },
                     vm_addRegenerate: function () {
-                        if (this.adding && !this.adding.done) {
+                        if (this.adding && !this.adding.done && this.adding.kind !== 'agent') {
                             this.adding.password = this.vm_randomPassword();
                             this.adding.copied = false;
                         }
@@ -231,17 +214,24 @@
                             a.error = '帳號不可空白';
                             return;
                         }
-                        if (!a.password || a.password.trim().length === 0) {
+                        var isAgent = a.kind === 'agent';
+                        if (!isAgent && (!a.password || a.password.trim().length === 0)) {
                             a.error = '密碼不可空白';
                             return;
                         }
                         a.error = '';
                         a.saving = true;
-                        axios.post('/admin/addMember', { 'name': a.name, 'displayName': a.display, 'password': a.password, 'role': a.role }).then(function (res) {
+                        var req = isAgent
+                            ? axios.post('/admin/addAgent', { 'name': a.name.trim(), 'displayName': a.display })
+                            : axios.post('/admin/addMember', { 'name': a.name, 'displayName': a.display, 'password': a.password, 'role': a.role });
+                        req.then(function (res) {
                             var data = res.data || {};
-                            if (data.success === 1 && data.member) {
+                            if (data.success === 1 && data.member && (!isAgent || data.token)) {
+                                if (isAgent) {
+                                    a.password = data.token;
+                                }
                                 a.done = true;
-                                // 新會員放在列表最上面，方便看到
+                                // 新帳號放在列表最上面，方便看到
                                 var m = data.member;
                                 var role = Number(m.status) !== 1 ? 'pending' : (m.admin ? 'admin' : 'member');
                                 self.members.unshift(Object.assign({}, m, { role: role, savedRole: role, saving: false, order: -1 }));
@@ -446,8 +436,7 @@
             <span class="badge bg-danger"><i class="fa fa-lock"></i> 已鎖定</span> 密碼連續錯誤 5 次，要按「解除鎖定」（或重設密碼）才能再登入
         </div>
         <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
-            <button type="button" class="btn btn-sm btn-primary" v-on:click="vm_openAdd()"><i class="fa fa-user-plus"></i> 新增會員</button>
-            <button type="button" class="btn btn-sm btn-outline-primary" style="margin-left:4px;" title="給 AI 用的帳號：沒有密碼，用 API token 連線，權限等同會員但不能用後台" v-on:click="vm_openAgent()"><i class="fa fa-robot"></i> 新增 AI 代理人</button>
+            <button type="button" class="btn btn-sm btn-primary" v-on:click="vm_openAdd()"><i class="fa fa-user-plus"></i> 新增帳號</button>
         </div>
         <div class="table-responsive">
             <table class="table table-sm align-middle">
@@ -508,45 +497,54 @@
 
         <div v-if="adding" style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
             <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:420px;" v-on:keydown="vm_addKeydown">
-                <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-user-plus"></i> 新增會員</h2>
+                <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-user-plus"></i> 新增帳號</h2>
                 <div v-if="!adding.done">
-                    <label style="font-size:13px; color:#666;" for="add-name">帳號（登入用，建立後不能修改）</label>
+                    <div style="display:flex; gap:6px; margin-bottom:12px;">
+                        <button type="button" class="btn btn-sm flex-fill" :class="adding.kind === 'member' ? 'btn-primary' : 'btn-outline-primary'" v-on:click="adding.kind = 'member'"><i class="fa fa-user"></i> 一般會員</button>
+                        <button type="button" class="btn btn-sm flex-fill" :class="adding.kind === 'agent' ? 'btn-primary' : 'btn-outline-primary'" title="給 AI 用的帳號：沒有密碼，用 API token 連線" v-on:click="adding.kind = 'agent'"><i class="fa fa-robot"></i> AI 代理人</button>
+                    </div>
+                    <label style="font-size:13px; color:#666;" for="add-name">{{ adding.kind === 'agent' ? '帳號（英文字母、數字、底線、連字號，最多 30 字；建立後不能修改）' : '帳號（登入用，建立後不能修改）' }}</label>
                     <input id="add-name" type="text" class="form-control add-name-input" v-model="adding.name" autocomplete="off" spellcheck="false" />
                     <label style="font-size:13px; color:#666; margin-top:10px;" for="add-display">顯示名稱（選填，空白就用帳號；最多 20 字）</label>
                     <input id="add-display" type="text" class="form-control" v-model="adding.display" autocomplete="off" maxlength="40" />
-                    <label style="font-size:13px; color:#666; margin-top:10px;" for="add-role">身分</label>
-                    <select id="add-role" class="form-select" v-model="adding.role">
+                    <div v-if="adding.kind === 'agent'" style="font-size:12px; color:#888; margin-top:10px;">AI 代理人沒有密碼、不能登入網頁，只能用 token 連線；權限等同會員（評分、最愛、短評等都能做），但不能使用後台管理、帳號設定與上傳。帶有效 token 的連線不受國家白名單限制。建立後 token 只會顯示一次。</div>
+                    <label v-if="adding.kind === 'member'" style="font-size:13px; color:#666; margin-top:10px;" for="add-role">身分</label>
+                    <select v-if="adding.kind === 'member'" id="add-role" class="form-select" v-model="adding.role">
                         <option value="member">會員（直接啟用）</option>
                         <option value="admin">管理者（直接啟用）</option>
                         <option value="pending">待啟用（暫時不能登入）</option>
                     </select>
-                    <label style="font-size:13px; color:#666; margin-top:10px;" for="add-password">密碼（已先產生一組隨機密碼，可以直接用，也可以自己改）</label>
-                    <div style="display:flex; gap:6px;">
-                        <input id="add-password" type="text" class="form-control add-password-input" v-model="adding.password" autocomplete="off" spellcheck="false" style="font-family:monospace;" />
-                        <button type="button" class="btn btn-outline-secondary" title="重新產生" v-on:click="vm_addRegenerate()"><i class="fa fa-dice"></i></button>
-                        <button type="button" class="btn btn-outline-secondary" title="複製" v-on:click="vm_addCopy()"><i class="fa fa-copy"></i></button>
+                    <div v-if="adding.kind === 'member'">
+                        <label style="font-size:13px; color:#666; margin-top:10px;" for="add-password">密碼（已先產生一組隨機密碼，可以直接用，也可以自己改）</label>
+                        <div style="display:flex; gap:6px;">
+                            <input id="add-password" type="text" class="form-control add-password-input" v-model="adding.password" autocomplete="off" spellcheck="false" style="font-family:monospace;" />
+                            <button type="button" class="btn btn-outline-secondary" title="重新產生" v-on:click="vm_addRegenerate()"><i class="fa fa-dice"></i></button>
+                            <button type="button" class="btn btn-outline-secondary" title="複製" v-on:click="vm_addCopy()"><i class="fa fa-copy"></i></button>
+                        </div>
+                        <div v-if="adding.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
+                        <div v-if="adding.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     </div>
-                    <div v-if="adding.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
-                    <div v-if="adding.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     <div v-if="adding.error" style="font-size:13px; color:#dc3545; margin-top:6px;">{{ adding.error }}</div>
-                    <div style="font-size:12px; color:#888; margin-top:8px;">建立後密碼只會顯示一次，請複製後再傳給對方；對方登入後可以自己改密碼。</div>
+                    <div v-if="adding.kind === 'member'" style="font-size:12px; color:#888; margin-top:8px;">建立後密碼只會顯示一次，請複製後再傳給對方；對方登入後可以自己改密碼。</div>
                     <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
                         <button type="button" class="btn btn-outline-secondary" v-on:click="vm_closeAdd()">取消</button>
                         <button type="button" class="btn btn-primary" :disabled="adding.saving" v-on:click="vm_submitAdd()"><i class="fa fa-user-plus"></i> 建立</button>
                     </div>
                 </div>
                 <div v-else>
-                    <div style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已建立會員，請把帳號與密碼傳給對方：</div>
+                    <div v-if="adding.kind === 'agent'" style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已建立 AI 代理人，請複製下面的 token 交給 AI：</div>
+                    <div v-else style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已建立會員，請把帳號與密碼傳給對方：</div>
                     <div style="font-size:13px; color:#666; margin-top:8px;">帳號</div>
                     <input type="text" class="form-control" :value="adding.name" readonly style="font-family:monospace;" />
-                    <div style="font-size:13px; color:#666; margin-top:8px;">密碼</div>
+                    <div style="font-size:13px; color:#666; margin-top:8px;">{{ adding.kind === 'agent' ? 'token' : '密碼' }}</div>
                     <div style="display:flex; gap:6px;">
                         <input type="text" class="form-control add-password-input" :value="adding.password" readonly style="font-family:monospace;" />
                         <button type="button" class="btn btn-outline-secondary" title="複製" v-on:click="vm_addCopy()"><i class="fa fa-copy"></i></button>
                     </div>
                     <div v-if="adding.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                     <div v-if="adding.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
-                    <div style="font-size:12px; color:#888; margin-top:8px;">關閉後就看不到這組密碼了。</div>
+                    <div v-if="adding.kind === 'agent'" style="font-size:12px; color:#888; margin-top:8px;">用法：每個請求加標頭 <code>Authorization: Bearer 上面的 token</code>。關閉後就看不到這組 token 了（伺服器只存雜湊），忘記只能重新產生。</div>
+                    <div v-else style="font-size:12px; color:#888; margin-top:8px;">關閉後就看不到這組密碼了。</div>
                     <div style="display:flex; justify-content:flex-end; margin-top:14px;">
                         <button type="button" class="btn btn-primary" v-on:click="vm_closeAdd()">完成</button>
                     </div>
@@ -556,24 +554,17 @@
 
         <div v-if="agentDlg" style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
             <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:460px;" v-on:keydown="vm_agentKeydown">
-                <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-robot"></i> {{ agentDlg.mode === 'create' ? '新增 AI 代理人' : '重新產生 token：' + agentDlg.display }}</h2>
+                <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-robot"></i> 重新產生 token：{{ agentDlg.display }}</h2>
                 <div v-if="!agentDlg.done">
-                    <div v-if="agentDlg.mode === 'create'">
-                        <label style="font-size:13px; color:#666;" for="agent-name">帳號（英文字母、數字、底線、連字號，最多 30 字；建立後不能修改）</label>
-                        <input id="agent-name" type="text" class="form-control agent-name-input" v-model="agentDlg.name" autocomplete="off" spellcheck="false" maxlength="30" />
-                        <label style="font-size:13px; color:#666; margin-top:10px;" for="agent-display">顯示名稱（選填，空白就用帳號）</label>
-                        <input id="agent-display" type="text" class="form-control" v-model="agentDlg.display" autocomplete="off" maxlength="40" />
-                        <div style="font-size:12px; color:#888; margin-top:8px;">AI 代理人沒有密碼、不能登入網頁，只能用 token 連線；權限等同會員（評分、最愛、短評等都能做），但不能使用後台管理、帳號設定與上傳。帶有效 token 的連線不受國家白名單限制。</div>
-                    </div>
-                    <div v-else style="font-size:13px; color:#666;">按下「確定重新產生」後，舊的 token 立刻失效，使用中的程式要換成新的 token 才能繼續連線。</div>
+                    <div style="font-size:13px; color:#666;">按下「確定重新產生」後，舊的 token 立刻失效，使用中的程式要換成新的 token 才能繼續連線。</div>
                     <div v-if="agentDlg.error" style="font-size:13px; color:#dc3545; margin-top:6px;">{{ agentDlg.error }}</div>
                     <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
                         <button type="button" class="btn btn-outline-secondary" v-on:click="vm_closeAgent()">取消</button>
-                        <button type="button" class="btn" :class="agentDlg.mode === 'create' ? 'btn-primary' : 'btn-danger'" :disabled="agentDlg.saving" v-on:click="vm_submitAgent()"><i class="fa" :class="agentDlg.mode === 'create' ? 'fa-robot' : 'fa-rotate'"></i> {{ agentDlg.mode === 'create' ? '建立' : '確定重新產生' }}</button>
+                        <button type="button" class="btn btn-danger" :disabled="agentDlg.saving" v-on:click="vm_submitAgent()"><i class="fa fa-rotate"></i> 確定重新產生</button>
                     </div>
                 </div>
                 <div v-else>
-                    <div style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> {{ agentDlg.mode === 'create' ? '已建立' : '已重新產生' }}，請複製下面的 token 交給 AI：</div>
+                    <div style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已重新產生，請複製下面的 token 交給 AI：</div>
                     <div style="display:flex; gap:6px; margin-top:8px;">
                         <input type="text" class="form-control agent-token-input" :value="agentDlg.password" readonly style="font-family:monospace; font-size:13px;" />
                         <button type="button" class="btn btn-outline-secondary" title="複製" v-on:click="vm_agentCopy()"><i class="fa fa-copy"></i></button>

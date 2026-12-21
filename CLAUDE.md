@@ -40,7 +40,7 @@
 - 資料存在 `data/` 底下的 JSON（會員、搜尋紀錄、黑名單、IP 國家等），寫檔用 `SafeFile.WriteAllTextAtomic`。
 - Middleware 順序（`Startup.cs`）：`BlacklistMiddleware` 最前面，之後是 `AbnormalRequestMiddleware`。取得來源 IP 一律用 `ClientIpResolver.Resolve`（只信任受信任 Proxy 的 `X-Forwarded-For`）。
 - 管理頁 API 放在 `PageController`，加 `[RoleAuthorize("Admin")]`。
-- 站台目前是 http，需要 https 的瀏覽器 API（例如 Web Share）在手機上不能用。
+- 站台已改成 https（2026-12 起），需要 secure context 的瀏覽器 API（例如 Web Share、clipboard）原則上可用；1.40.2 的分享面板還沒在 https 下實測。
 
 ## 測試方式
 
