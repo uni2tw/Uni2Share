@@ -562,11 +562,11 @@
             <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:520px;" v-on:keydown="vm_agentKeydown">
                 <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-robot"></i> 重新產生 token：{{ agentDlg.display }}</h2>
                 <div v-if="!agentDlg.done">
-                    <div style="font-size:13px; color:#666;">按下「確定重新產生」後，舊的 token 立刻失效，使用中的程式要換成新的 token 才能繼續連線。</div>
+                    <div style="font-size:14px; color:#444;">按下「確認」後會產生一組新的 token，<b style="color:#dc3545;">舊的 token 立刻失效</b>，使用中的程式要把新的 token 設在 <code>Authorization: Bearer</code> 標頭，才能繼續連線。</div>
                     <div v-if="agentDlg.error" style="font-size:13px; color:#dc3545; margin-top:6px;">{{ agentDlg.error }}</div>
                     <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
                         <button type="button" class="btn btn-outline-secondary" v-on:click="vm_closeAgent()">取消</button>
-                        <button type="button" class="btn btn-danger" :disabled="agentDlg.saving" v-on:click="vm_submitAgent()"><i class="fa fa-rotate"></i> 確定重新產生</button>
+                        <button type="button" class="btn btn-primary" :disabled="agentDlg.saving" v-on:click="vm_submitAgent()">確認</button>
                     </div>
                 </div>
                 <div v-else>
