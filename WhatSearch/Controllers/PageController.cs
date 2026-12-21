@@ -61,6 +61,8 @@ namespace WhatSearch.Controllers
                 locked = m.Locked,
                 fails = m.FailedLoginCount,
                 self = string.Equals(m.Name, me, StringComparison.Ordinal),
+                agent = m.IsAgent,
+                tokenAt = m.AgentTokenTime,
                 seen = act?.Seen,
                 device = act?.Device,
                 ip = act?.Ip,
@@ -91,6 +93,11 @@ namespace WhatSearch.Controllers
                 case "member": role = MemberRole.Member; break;
                 case "pending": role = MemberRole.Pending; break;
                 default: return new { Success = 0, Message = "不支援的身分" };
+            }
+            // AI 代理人只能啟用或停用，不能升成管理者
+            if (mem.IsAgent && role == MemberRole.Admin)
+            {
+                return new { Success = 0, Message = "AI 代理人不能設成管理者" };
             }
             // 不能改自己的身分，避免把自己降級或停用後沒有人能再進管理頁
             if (string.Equals(mem.Name, User.Identity.Name, StringComparison.Ordinal))
@@ -342,6 +349,57 @@ namespace WhatSearch.Controllers
             };
         }
 
+        /// <summary>管理者新增 AI 代理人：沒有密碼，建立後回傳一組 API token（只會顯示這一次，伺服器只存雜湊）</summary>
+        [HttpPost]
+        [Route("admin/addAgent")]
+        [RoleAuthorize("Admin")]
+        public dynamic AddAgent([FromBody] AddAgentModel model)
+        {
+            IUserService srv = Ioc.Get<IUserService>();
+            string token;
+            string message;
+            if (srv.CreateAgent(model?.name, model?.displayName, out token, out message) == false)
+            {
+                return new { Success = 0, Message = message };
+            }
+            Member mem = srv.GetMember(model.name);
+            return new
+            {
+                Success = 1,
+                Message = string.Format("已新增 AI 代理人 {0}", mem.DisplayName),
+                Token = token,
+                Member = new MemberView
+                {
+                    name = mem.Name,
+                    display = mem.DisplayName,
+                    status = (int)mem.Status,
+                    admin = false,
+                    create = mem.CreateTime,
+                    access = mem.LastAccessTime,
+                    agent = true,
+                    tokenAt = mem.AgentTokenTime,
+                    self = false
+                }
+            };
+        }
+
+        /// <summary>管理者重新產生 AI 代理人的 token：舊的立刻失效，新的只回傳這一次</summary>
+        [HttpPost]
+        [Route("admin/regenAgentToken")]
+        [RoleAuthorize("Admin")]
+        public dynamic RegenAgentToken([FromBody] RegenAgentTokenModel model)
+        {
+            IUserService srv = Ioc.Get<IUserService>();
+            string token;
+            string message;
+            if (model == null || string.IsNullOrEmpty(model.name) || srv.RegenerateAgentToken(model.name, out token, out message) == false)
+            {
+                return new { Success = 0, Message = "找不到這個 AI 代理人" };
+            }
+            Member mem = srv.GetMember(model.name);
+            return new { Success = 1, Message = string.Format("已重新產生 {0} 的 token，舊的已失效", mem.DisplayName), Token = token, TokenAt = mem.AgentTokenTime };
+        }
+
         /// <summary>管理者重設會員密碼（也可以重設自己的）；密碼不會寫進日誌</summary>
         [HttpPost]
         [Route("admin/resetPassword")]
@@ -353,6 +411,10 @@ namespace WhatSearch.Controllers
             if (mem == null)
             {
                 return new { Success = 0, Message = "找不到這個會員" };
+            }
+            if (mem.IsAgent)
+            {
+                return new { Success = 0, Message = "AI 代理人沒有密碼，請改用「重新產生 token」" };
             }
             if (string.IsNullOrWhiteSpace(model.password))
             {
@@ -865,6 +927,17 @@ namespace WhatSearch.Controllers
             public string pattern { get; set; }
         }
 
+        public class AddAgentModel
+        {
+            public string name { get; set; }
+            public string displayName { get; set; }
+        }
+
+        public class RegenAgentTokenModel
+        {
+            public string name { get; set; }
+        }
+
         public class AddMemberModel
         {
             public string name { get; set; }
@@ -893,6 +966,9 @@ namespace WhatSearch.Controllers
             public bool locked { get; set; }
             public int fails { get; set; }
             public bool self { get; set; }
+            /// <summary>AI 代理人（沒有密碼，用 API token 連線）；tokenAt 是 token 最近一次產生的時間</summary>
+            public bool agent { get; set; }
+            public DateTime? tokenAt { get; set; }
             /// <summary>最後來訪、裝置、最後瀏覽的資料夾、最後播放的檔案（沒記錄過是 null）</summary>
             public DateTime? seen { get; set; }
             public string device { get; set; }
