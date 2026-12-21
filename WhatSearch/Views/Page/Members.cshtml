@@ -492,7 +492,7 @@
                         </td>
                         <td style="white-space:nowrap; text-align:right;">
                             <span v-if="vm_changed(member)" style="font-size:12px; color:#b26a00; margin-right:6px;">尚未儲存</span>
-                            <button type="button" class="btn btn-sm btn-primary" :disabled="!vm_changed(member) || member.saving" title="儲存身分變更" v-on:click="vm_update(member)"><i class="fa fa-floppy-disk"></i></button>
+                            <span title="異動儲存" style="display:inline-block;"><button type="button" class="btn btn-sm btn-primary" :disabled="!vm_changed(member) || member.saving" :style="(!vm_changed(member) || member.saving) ? 'pointer-events:none;' : null" v-on:click="vm_update(member)"><i class="fa fa-floppy-disk"></i></button></span>
                             <button v-if="member.locked" type="button" class="btn btn-sm btn-danger" style="margin-left:4px;" :disabled="member.unlocking" title="解除鎖定，讓這位會員可以再嘗試登入" v-on:click="vm_unlock(member)"><i class="fa fa-lock-open"></i></button>
                             <button v-if="!member.agent" type="button" class="btn btn-sm btn-outline-secondary" style="margin-left:4px;" title="重設這位會員的密碼" v-on:click="vm_openReset(member)"><i class="fa fa-key"></i></button>
                             <button v-else type="button" class="btn btn-sm btn-outline-secondary" style="margin-left:4px;" title="重新產生 API token（舊的立刻失效）" v-on:click="vm_openRegen(member)"><i class="fa fa-rotate"></i></button>
