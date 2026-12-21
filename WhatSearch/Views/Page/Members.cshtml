@@ -504,7 +504,7 @@
         </div>
 
         <div v-if="adding" style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
-            <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:420px;" v-on:keydown="vm_addKeydown">
+            <div style="background:#fff; border-radius:12px; padding:20px; width:100%;" :style="{ maxWidth: (adding.kind === 'agent' && adding.done) ? '520px' : '420px' }" v-on:keydown="vm_addKeydown">
                 <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-user-plus"></i> 新增帳號</h2>
                 <div v-if="!adding.done">
                     <div style="display:flex; gap:6px; margin-bottom:12px;">
@@ -527,9 +527,8 @@
                         <div style="display:flex; gap:6px;">
                             <input id="add-password" type="text" class="form-control add-password-input" v-model="adding.password" autocomplete="off" spellcheck="false" style="font-family:monospace;" />
                             <button type="button" class="btn btn-outline-secondary" title="重新產生" v-on:click="vm_addRegenerate()"><i class="fa fa-dice"></i></button>
-                            <button type="button" class="btn" :class="adding.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_addCopy()" style="min-width:44px;"><i class="fa" :class="adding.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="adding.copied" style="margin-left:4px;">已複製</span></button>
+                            <button type="button" class="btn" :class="adding.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_addCopy()" style="min-width:92px; flex:none; white-space:nowrap;"><i class="fa" :class="adding.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="adding.copied" style="margin-left:4px;">已複製</span></button>
                         </div>
-                        <div v-if="adding.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                         <div v-if="adding.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     </div>
                     <div v-if="adding.error" style="font-size:13px; color:#dc3545; margin-top:6px;">{{ adding.error }}</div>
@@ -546,10 +545,9 @@
                     <input type="text" class="form-control" :value="adding.name" readonly style="font-family:monospace;" />
                     <div style="font-size:13px; color:#666; margin-top:8px;">{{ adding.kind === 'agent' ? 'token' : '密碼' }}</div>
                     <div style="display:flex; gap:6px;">
-                        <input type="text" class="form-control add-password-input" :value="adding.password" readonly style="font-family:monospace;" />
-                        <button type="button" class="btn" :class="adding.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_addCopy()" style="min-width:44px;"><i class="fa" :class="adding.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="adding.copied" style="margin-left:4px;">已複製</span></button>
+                        <input type="text" class="form-control add-password-input" :value="adding.password" readonly style="font-family:monospace; font-size:13px; min-width:0;" />
+                        <button type="button" class="btn" :class="adding.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_addCopy()" style="min-width:92px; flex:none; white-space:nowrap;"><i class="fa" :class="adding.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="adding.copied" style="margin-left:4px;">已複製</span></button>
                     </div>
-                    <div v-if="adding.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                     <div v-if="adding.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     <div v-if="adding.kind === 'agent'" style="font-size:12px; color:#888; margin-top:8px;">用法：每個請求加標頭 <code>Authorization: Bearer 上面的 token</code>。關閉後就看不到這組 token 了（伺服器只存雜湊），忘記只能重新產生。</div>
                     <div v-else style="font-size:12px; color:#888; margin-top:8px;">關閉後就看不到這組密碼了。</div>
@@ -561,7 +559,7 @@
         </div>
 
         <div v-if="agentDlg" style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
-            <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:460px;" v-on:keydown="vm_agentKeydown">
+            <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:520px;" v-on:keydown="vm_agentKeydown">
                 <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-robot"></i> 重新產生 token：{{ agentDlg.display }}</h2>
                 <div v-if="!agentDlg.done">
                     <div style="font-size:13px; color:#666;">按下「確定重新產生」後，舊的 token 立刻失效，使用中的程式要換成新的 token 才能繼續連線。</div>
@@ -574,10 +572,9 @@
                 <div v-else>
                     <div style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已重新產生，請複製下面的 token 交給 AI：</div>
                     <div style="display:flex; gap:6px; margin-top:8px;">
-                        <input type="text" class="form-control agent-token-input" :value="agentDlg.password" readonly style="font-family:monospace; font-size:13px;" />
-                        <button type="button" class="btn" :class="agentDlg.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_agentCopy()" style="min-width:44px;"><i class="fa" :class="agentDlg.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="agentDlg.copied" style="margin-left:4px;">已複製</span></button>
+                        <input type="text" class="form-control agent-token-input" :value="agentDlg.password" readonly style="font-family:monospace; font-size:12px; min-width:0;" />
+                        <button type="button" class="btn" :class="agentDlg.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_agentCopy()" style="min-width:92px; flex:none; white-space:nowrap;"><i class="fa" :class="agentDlg.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="agentDlg.copied" style="margin-left:4px;">已複製</span></button>
                     </div>
-                    <div v-if="agentDlg.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                     <div v-if="agentDlg.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：token 已選取，請按 Ctrl+C（手機請長按複製）</div>
                     <div style="font-size:12px; color:#888; margin-top:8px;">用法：每個請求加標頭 <code>Authorization: Bearer 上面的 token</code>。關閉後就看不到這組 token 了（伺服器只存雜湊），忘記只能重新產生。</div>
                     <div style="display:flex; justify-content:flex-end; margin-top:14px;">
@@ -595,9 +592,8 @@
                     <div style="display:flex; gap:6px; margin-top:4px;">
                         <input id="reset-password" type="text" class="form-control reset-password-input" v-model="reset.password" autocomplete="off" spellcheck="false" style="font-family:monospace;" />
                         <button type="button" class="btn btn-outline-secondary" title="重新產生" v-on:click="vm_regenerate()"><i class="fa fa-dice"></i></button>
-                        <button type="button" class="btn" :class="reset.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_copyPassword()" style="min-width:44px;"><i class="fa" :class="reset.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="reset.copied" style="margin-left:4px;">已複製</span></button>
+                        <button type="button" class="btn" :class="reset.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_copyPassword()" style="min-width:92px; flex:none; white-space:nowrap;"><i class="fa" :class="reset.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="reset.copied" style="margin-left:4px;">已複製</span></button>
                     </div>
-                    <div v-if="reset.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                     <div v-if="reset.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     <div v-if="reset.error" style="font-size:13px; color:#dc3545; margin-top:6px;">{{ reset.error }}</div>
                     <div style="font-size:12px; color:#888; margin-top:8px;">按下「確定重設」後，這位會員要改用新密碼登入；他已登入的裝置不受影響。新密碼只會在這裡顯示，請複製後再傳給對方。</div>
@@ -610,9 +606,8 @@
                     <div style="font-size:14px; color:#198754;"><i class="fa fa-circle-check"></i> 已重設密碼。請把新密碼傳給對方：</div>
                     <div style="display:flex; gap:6px; margin-top:8px;">
                         <input type="text" class="form-control reset-password-input" :value="reset.password" readonly style="font-family:monospace;" />
-                        <button type="button" class="btn" :class="reset.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_copyPassword()" style="min-width:44px;"><i class="fa" :class="reset.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="reset.copied" style="margin-left:4px;">已複製</span></button>
+                        <button type="button" class="btn" :class="reset.copied ? 'btn-success' : 'btn-outline-secondary'" title="複製" v-on:click="vm_copyPassword()" style="min-width:92px; flex:none; white-space:nowrap;"><i class="fa" :class="reset.copied ? 'fa-check' : 'fa-copy'"></i><span v-if="reset.copied" style="margin-left:4px;">已複製</span></button>
                     </div>
-                    <div v-if="reset.copied" style="font-size:12px; color:#198754; margin-top:4px;">已複製</div>
                     <div v-if="reset.copyFailed" style="font-size:12px; color:#b26a00; margin-top:4px;">瀏覽器不允許自動複製：密碼已選取，請按 Ctrl+C（手機請長按複製）</div>
                     <div style="font-size:12px; color:#888; margin-top:8px;">關閉後就看不到這組密碼了。</div>
                     <div style="display:flex; justify-content:flex-end; margin-top:14px;">
