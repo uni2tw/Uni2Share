@@ -59,31 +59,19 @@ namespace WhatSearch
         {
             var config = Ioc.GetConfig();
             config.ContentRootPath = env.ContentRootPath;
-            if (env.IsDevelopment())
+            // 不分環境都用同一個處理：dotnet run 會套用 launchSettings 的 Development，
+            // 開發人員例外頁會把堆疊與請求標頭（含 cookie）顯示給外部。完整內容只寫進記錄檔
+            app.UseExceptionHandler(new ExceptionHandlerOptions()
             {
-                app.UseDeveloperExceptionPage();
-            }
-            else
-            {
-                app.UseExceptionHandler(new ExceptionHandlerOptions()
-                {                     
-                    ExceptionHandler = async context =>
-                    {
-                        var errorFeature = context.Features.Get<IExceptionHandlerFeature>();
-                        var exception = errorFeature.Error;
-                        NLog.LogManager.GetLogger("Unhandled").Error(exception);
-                        dynamic problemDetails = new
-                        {
-                            Title = "An unexpected error occurred!",
-                            Status = 500,
-                            Detail = exception.ToString()
-                        };
-                        context.Response.StatusCode = 500;
-                        context.Response.WriteAsync(exception.ToString());
-                        //context.Response.Redirect("/error");
-                    }
-                });
-            }
+                ExceptionHandler = async context =>
+                {
+                    var errorFeature = context.Features.Get<IExceptionHandlerFeature>();
+                    NLog.LogManager.GetLogger("Unhandled").Error(errorFeature.Error);
+                    context.Response.StatusCode = 500;
+                    context.Response.ContentType = "text/plain";
+                    await context.Response.WriteAsync("Internal Server Error");
+                }
+            });
 
             // 正常關閉（Ctrl+C、服務停止、/admin/shutdown）時，把播放監控還沒寫檔的統計補存，並中止轉檔中的 ffmpeg（MKV 轉檔與 FLAC 轉 MP3）。
             // 用強制結束行程的方式關站不會走到這裡，靠定期存檔（monitor.flushSeconds）兜底
@@ -114,7 +102,6 @@ namespace WhatSearch
                 ServeUnknownFileTypes = false
             });
 
-            app.UseMiddleware<UserTrackingMiddleware>();
 
             app.UseMiddleware<CustomSecurityHeadersMiddleware>();
             app.UseMiddleware<UserAuthenticationMiddleware>();
