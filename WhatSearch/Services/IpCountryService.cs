@@ -8,8 +8,10 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using NLog;
+using WhatSearch.Core;
 using WhatSearch.Utility;
 using WhatSearch.Utilities;
 
@@ -23,6 +25,10 @@ namespace WhatSearch.Services
         public DateTime? Updated { get; set; }
         public int V4Count { get; set; }
         public int V6Count { get; set; }
+        /// <summary>iCloud 私密轉送出口 IP 清單的網段數（0 表示沒有清單）</summary>
+        public int RelayCount { get; set; }
+        /// <summary>私密轉送清單下載的時間（本機時間）；沒有清單時是 null</summary>
+        public DateTime? RelayUpdated { get; set; }
         /// <summary>正在更新中</summary>
         public bool Running { get; set; }
         /// <summary>最近一次更新失敗的原因；成功或還沒更新過是 null</summary>
@@ -38,6 +44,8 @@ namespace WhatSearch.Services
         IpCountryInfo GetInfo();
         /// <summary>在背景開始更新資料；已經在更新中就回傳 false</summary>
         bool StartUpdate();
+        /// <summary>有開國家白名單時，啟動後及之後每天檢查一次私密轉送清單，沒有或超過 7 天就重新下載</summary>
+        void StartRelayAutoRefresh();
     }
 
     /// <summary>
@@ -52,6 +60,183 @@ namespace WhatSearch.Services
         static readonly object thisLock = new object();
         const string SourceV4 = "https://cdn.jsdelivr.net/npm/@ip-location-db/dbip-country/dbip-country-ipv4.csv";
         const string SourceV6 = "https://cdn.jsdelivr.net/npm/@ip-location-db/dbip-country/dbip-country-ipv6.csv";
+
+        const string SourceRelay = "https://mask-api.icloud.com/egress-ip-ranges.csv";
+        static readonly TimeSpan RelayMaxAge = TimeSpan.FromDays(7);
+
+        /// <summary>
+        /// iCloud 私密轉送的出口網段（Apple 公開的 CSV：網段,國家,地區,城市,）。國家是「使用者所在國家」，比一般 IP 資料庫準，查詢時優先。
+        /// IPv6 只取前 64 位元（清單裡最細就是 /64）。End 是含尾端的位址。
+        /// </summary>
+        sealed class RelayTable
+        {
+            public ulong[] Start4 = new ulong[0], End4 = new ulong[0], Start6 = new ulong[0], End6 = new ulong[0];
+            public string[] Code4 = new string[0], Code6 = new string[0];
+            public DateTime? Updated;
+
+            public int Count => Start4.Length + Start6.Length;
+
+            public static string Find(ulong[] starts, ulong[] ends, string[] codes, ulong n)
+            {
+                int i = Array.BinarySearch(starts, n);
+                if (i < 0)
+                {
+                    i = ~i - 1;
+                }
+                return i >= 0 && n <= ends[i] ? codes[i] : null;
+            }
+
+            public static RelayTable Parse(TextReader reader)
+            {
+                var v4 = new List<(ulong s, ulong e, string c)>();
+                var v6 = new List<(ulong s, ulong e, string c)>();
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    string[] f = line.Split(',');
+                    if (f.Length < 2 || f[1].Length != 2)
+                    {
+                        continue;
+                    }
+                    int slash = f[0].IndexOf('/');
+                    if (slash < 0 || IPAddress.TryParse(f[0].Substring(0, slash), out IPAddress a) == false || int.TryParse(f[0].Substring(slash + 1), out int len) == false)
+                    {
+                        continue;
+                    }
+                    bool is4 = a.AddressFamily == AddressFamily.InterNetwork;
+                    if (len < 1 || len > (is4 ? 32 : 64))
+                    {
+                        continue;
+                    }
+                    ulong n = ToNumber(a);
+                    ulong host = (is4 ? 0xFFFFFFFFUL : ulong.MaxValue);
+                    host = len == (is4 ? 32 : 64) ? 0 : host >> len;
+                    string code = string.Intern(f[1].ToUpperInvariant());
+                    (is4 ? v4 : v6).Add((n & ~host, n | host, code));
+                }
+                v4.Sort((x, y) => x.s.CompareTo(y.s));
+                v6.Sort((x, y) => x.s.CompareTo(y.s));
+                return new RelayTable
+                {
+                    Start4 = v4.Select(x => x.s).ToArray(), End4 = v4.Select(x => x.e).ToArray(), Code4 = v4.Select(x => x.c).ToArray(),
+                    Start6 = v6.Select(x => x.s).ToArray(), End6 = v6.Select(x => x.e).ToArray(), Code6 = v6.Select(x => x.c).ToArray()
+                };
+            }
+        }
+
+        RelayTable relay;
+        Timer relayTimer;
+        readonly SemaphoreSlim relayGate = new SemaphoreSlim(1, 1);
+
+        static string RelayPath()
+        {
+            return Helper.GetRelativePath("data", "ip-relay.csv");
+        }
+
+        /// <summary>IPv4 整個位址、IPv6 前 64 位元</summary>
+        static ulong ToNumber(IPAddress addr)
+        {
+            byte[] b = addr.GetAddressBytes();
+            ulong n = 0;
+            for (int k = 0; k < Math.Min(8, b.Length); k++)
+            {
+                n = (n << 8) | b[k];
+            }
+            return n;
+        }
+
+        RelayTable GetRelay()
+        {
+            RelayTable t = relay;
+            if (t != null)
+            {
+                return t;
+            }
+            lock (thisLock)
+            {
+                if (relay == null)
+                {
+                    relay = LoadRelayFile();
+                }
+                return relay;
+            }
+        }
+
+        static RelayTable LoadRelayFile()
+        {
+            try
+            {
+                string path = RelayPath();
+                if (File.Exists(path))
+                {
+                    using (StreamReader reader = new StreamReader(path, Encoding.UTF8))
+                    {
+                        RelayTable t = RelayTable.Parse(reader);
+                        t.Updated = File.GetLastWriteTime(path);
+                        return t;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "讀取 ip-relay.csv 失敗，當作沒有私密轉送清單");
+            }
+            return new RelayTable();
+        }
+
+        /// <summary>下載私密轉送清單；失敗丟例外，舊檔保留</summary>
+        async Task UpdateRelayAsync()
+        {
+            await relayGate.WaitAsync();
+            try
+            {
+                string csv;
+                using (HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+                {
+                    csv = await http.GetStringAsync(SourceRelay);
+                }
+                RelayTable t = RelayTable.Parse(new StringReader(csv));
+                if (t.Count < 1000)
+                {
+                    throw new InvalidDataException("來源內容異常（只有 " + t.Count + " 個網段），不覆蓋舊清單");
+                }
+                SafeFile.WriteAllTextAtomic(RelayPath(), csv);
+                t.Updated = DateTime.Now;
+                lock (thisLock)
+                {
+                    relay = t;
+                }
+                logger.Info("私密轉送出口 IP 清單已更新，共 " + t.Count + " 個網段");
+            }
+            finally
+            {
+                relayGate.Release();
+            }
+        }
+
+        public void StartRelayAutoRefresh()
+        {
+            relayTimer = new Timer(async _ =>
+            {
+                try
+                {
+                    var allow = Ioc.GetConfig().Access?.AllowCountries;
+                    if (allow == null || allow.Count == 0)
+                    {
+                        return;
+                    }
+                    RelayTable t = GetRelay();
+                    if (t.Count == 0 || t.Updated == null || DateTime.Now - t.Updated.Value > RelayMaxAge)
+                    {
+                        await UpdateRelayAsync();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "私密轉送清單自動更新失敗，保留舊資料");
+                }
+            }, null, TimeSpan.Zero, TimeSpan.FromDays(1));
+        }
 
         sealed class Table
         {
@@ -158,6 +343,15 @@ namespace WhatSearch.Services
             {
                 return null;
             }
+            RelayTable r = GetRelay();
+            ulong key = ToNumber(addr);
+            string relayCode = addr.AddressFamily == AddressFamily.InterNetwork
+                ? RelayTable.Find(r.Start4, r.End4, r.Code4, key)
+                : RelayTable.Find(r.Start6, r.End6, r.Code6, key);
+            if (relayCode != null)
+            {
+                return relayCode;
+            }
             Table t = GetTable();
             string code;
             byte[] b = addr.GetAddressBytes();
@@ -238,6 +432,8 @@ namespace WhatSearch.Services
                 Updated = t.Updated,
                 V4Count = t.Starts4.Length,
                 V6Count = t.Starts6.Length,
+                RelayCount = GetRelay().Count,
+                RelayUpdated = GetRelay().Updated,
                 Running = running,
                 LastError = lastError
             };
@@ -256,10 +452,21 @@ namespace WhatSearch.Services
             }
             Task.Run(async () =>
             {
+                string relayError = null;
+                try
+                {
+                    await UpdateRelayAsync();
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "私密轉送清單更新失敗，保留舊資料");
+                    relayError = "私密轉送清單：" + ex.Message;
+                }
                 try
                 {
                     await UpdateAsync();
                     logger.Info("IP 國家資料已更新");
+                    lastError = relayError;
                 }
                 catch (Exception ex)
                 {
