@@ -71,7 +71,7 @@
                         if (self.data.geo.running) {
                             return;
                         }
-                        if (!window.confirm('要更新「IP 國家」資料嗎？伺服器會去下載 DB-IP 的國家資料（約 30 MB），約需 1 分鐘。')) {
+                        if (!window.confirm('要更新「IP 國家」資料嗎？伺服器會去下載 DB-IP 的國家資料（約 30 MB）與 Apple 的私密轉送出口清單（約 12 MB），約需 1 分鐘。')) {
                             return;
                         }
                         axios.post('/admin/security/geo/update', {}).then(function (res) {
@@ -263,6 +263,8 @@
                 國旗是 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>，不一定準）。
                 <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}。</span>
                 <span v-else style="color:#b26a00;">目前沒有 IP 國家資料，請按右邊的「更新」。</span>
+                <span v-if="data.geo.relay">iCloud 私密轉送清單 {{ data.geo.relay }} 段（{{ vm_time(Date.parse(data.geo.relayUpdated)) }}）。</span>
+                <span v-else>尚無 iCloud 私密轉送清單。</span>
                 <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" :disabled="data.geo.running" v-on:click="vm_geoUpdate()">
                     <i class="fa" :class="data.geo.running ? 'fa-spinner fa-spin' : 'fa-rotate'"></i> {{ data.geo.running ? '更新中…' : '更新' }}
                 </button>
