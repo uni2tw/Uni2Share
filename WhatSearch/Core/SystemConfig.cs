@@ -390,7 +390,7 @@ namespace WhatSearch.Core
     }
 
     /// <summary>
-    /// 來源國家白名單：allowCountries 有值時，只有這些國家（兩碼國碼，例如 TW）的來源 IP 能連線，其他國家與查不到國家的 IP 一律直接斷線（不回內容）。
+    /// 來源國家白名單：allowCountries 有值時，只有這些國家（兩碼國碼，例如 TW）的來源 IP 能連線，其他國家與查不到國家的 IP 一律回 403（不回內容）。
     /// 本機與內網位址永遠放行，allowIps 裡的 IP 或網段不管哪個國家也放行；國家資料（data/ip-country.json）還沒下載時不擋，免得整站打不開。留空就不限制。
     /// 國家是用 data/ip-country.json 推測的，不一定準；自己人在國外時會被擋，需改設定或用 VPN
     /// </summary>

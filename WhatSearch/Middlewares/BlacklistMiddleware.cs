@@ -7,7 +7,7 @@ using WhatSearch.Services;
 namespace WhatSearch.Middlewares
 {
     /// <summary>
-    /// 黑名單攔截：來源 IP 符合黑名單的連線直接斷線（不回任何內容，掃描器最不知道發生了什麼事，也最省資源）。
+    /// 黑名單攔截：來源 IP 符合黑名單的請求一律回 403（不回任何內容）。
     /// 放在管線最前面，連靜態檔與異常請求偵測都不會碰到；本機（127.0.0.1、::1）永遠不擋。
     /// 來源 IP 的判斷和異常請求偵測一樣，放在信任的反向代理後面時採用 X-Forwarded-For
     /// </summary>
@@ -39,7 +39,9 @@ namespace WhatSearch.Middlewares
             }
             if (blocked)
             {
-                context.Abort();
+                // 回 403 而不是中斷連線：經反向代理時中斷會變成 502，看起來像站台故障
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentLength = 0;
                 return;
             }
             await _next(context);

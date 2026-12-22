@@ -10,7 +10,7 @@ using WhatSearch.Services;
 namespace WhatSearch.Middlewares
 {
     /// <summary>
-    /// 國家白名單：config 的 access.allowCountries 有值時，來源 IP 不在這些國家（或查不到國家）的連線直接斷線，
+    /// 國家白名單：config 的 access.allowCountries 有值時，來源 IP 不在這些國家（或查不到國家）的請求回 403（不附內容），
     /// 不回任何內容、也不進異常請求與黑名單的記錄。本機、內網位址與 access.allowIps 裡的 IP／網段永遠放行；國家資料還沒載入時不擋。
     /// 判斷失敗就放行，不能因為這道檢查壞掉讓整個站打不開
     /// </summary>
@@ -85,7 +85,9 @@ namespace WhatSearch.Middlewares
             }
             if (blocked)
             {
-                context.Abort();
+                // 回 403 而不是中斷連線：經反向代理時中斷會變成 502，看起來像站台故障
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentLength = 0;
                 return;
             }
             await _next(context);

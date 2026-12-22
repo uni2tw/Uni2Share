@@ -218,7 +218,7 @@ namespace WhatSearch.Controllers
             return new { Success = 1, Message = "已清除訊息" };
         }
 
-        /// <summary>把異常請求裡的一個來源 IP 加進黑名單：scope = ip 只封這個 IP，range 封同一段（IPv4 的 a.b.c.*）；符合的連線之後直接被斷線，本機永遠不擋</summary>
+        /// <summary>把異常請求裡的一個來源 IP 加進黑名單：scope = ip 只封這個 IP，range 封同一段（IPv4 的 a.b.c.*）；符合的請求之後一律回 403，本機永遠不擋</summary>
         [HttpPost]
         [Route("admin/security/blacklist/add")]
         [RoleAuthorize("Admin")]
