@@ -53,3 +53,6 @@ Ankh.NoLoad
 /WhatSearch/data/abnormal-requests.json.tmp
 /WhatSearch/data/playback-stats.json
 /WhatSearch/data/playback-stats.json.tmp
+/WhatSearch/data/userData/
+/WhatSearch/data/ip-relay.csv
+/WhatSearch/data/ip-relay.csv.tmp
