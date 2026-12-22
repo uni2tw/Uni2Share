@@ -254,17 +254,17 @@
                 <b>國家白名單</b>：
                 <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用</span>
                 <template v-else>
-                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}<span v-if="data.fence.allowIps > 0">（另放行 {{ data.fence.allowIps }} 個指定 IP／網段）</span>，其餘回 403。</span>
+                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}<span v-if="data.fence.allowIps > 0">（另放行 {{ data.fence.allowIps }} 個指定 IP／網段）</span>，其他一律回 403。</span>
                     <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但沒有 IP 國家資料，尚未生效。</span>
                     已擋 <b>{{ data.fence.total.toLocaleString() }}</b> 次（今天 <b>{{ data.fence.today.toLocaleString() }}</b>，重啟歸零）<span v-if="data.fence.lastTime">；最近 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>
                 </template>
             </div>
             <div v-if="data && data.geo" style="margin-top:4px;">
-                國旗是 IP 所在國家的推測（<a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>，不一定準）。
-                <span v-if="data.geo.loaded">資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}。</span>
-                <span v-else style="color:#b26a00;">目前沒有 IP 國家資料，請按右邊的「更新」。</span>
-                <span v-if="data.geo.relay">iCloud 私密轉送清單 {{ data.geo.relay }} 段（{{ vm_time(Date.parse(data.geo.relayUpdated)) }}）。</span>
-                <span v-else>尚無 iCloud 私密轉送清單。</span>
+                IP 的國家是推測的，不一定準：先查 iCloud 私密轉送清單，查不到再用 <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>。<br />
+                <span v-if="data.geo.loaded">DB-IP 資料更新於 {{ vm_time(Date.parse(data.geo.updated)) }}；</span>
+                <span v-else style="color:#b26a00;">目前沒有 DB-IP 資料，請按「更新」；</span>
+                <span v-if="data.geo.relay">私密轉送清單 {{ data.geo.relay.toLocaleString() }} 段，下載於 {{ vm_time(Date.parse(data.geo.relayUpdated)) }}。</span>
+                <span v-else>尚未下載私密轉送清單。</span>
                 <button type="button" class="btn btn-sm btn-outline-secondary" style="padding:0 8px; font-size:12px;" :disabled="data.geo.running" v-on:click="vm_geoUpdate()">
                     <i class="fa" :class="data.geo.running ? 'fa-spinner fa-spin' : 'fa-rotate'"></i> {{ data.geo.running ? '更新中…' : '更新' }}
                 </button>
