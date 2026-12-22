@@ -46,7 +46,7 @@ namespace WhatSearch.Services
     }
 
     /// <summary>
-    /// IP 黑名單：規則存在 data/blacklist.json，管理者在「異常請求」頁新增／移除，立即生效；符合的連線由 BlacklistMiddleware 直接斷線。
+    /// IP 黑名單：規則存在 data/blacklist.json，管理者在「異常請求」頁新增／移除，立即生效；符合的連線由 BlacklistMiddleware 回 403。
     /// 擋住的次數與最後時間只在記憶體累加，最多每 10 秒寫檔一次（正常關閉時補存）。
     /// </summary>
     public class BlacklistService : IBlacklistService

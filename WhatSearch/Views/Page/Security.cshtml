@@ -254,7 +254,7 @@
                 <b>國家白名單</b>：
                 <span v-if="data.fence.allow.length === 0" style="color:#888;">未啟用</span>
                 <template v-else>
-                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}<span v-if="data.fence.allowIps > 0">（另放行 {{ data.fence.allowIps }} 個指定 IP／網段）</span>，其餘直接斷線。</span>
+                    <span v-if="data.fence.active" style="color:#198754;">只允許 {{ data.fence.allow.join('、') }}<span v-if="data.fence.allowIps > 0">（另放行 {{ data.fence.allowIps }} 個指定 IP／網段）</span>，其餘回 403。</span>
                     <span v-else style="color:#b26a00;"><i class="fa fa-triangle-exclamation"></i> 設定了 {{ data.fence.allow.join('、') }}，但沒有 IP 國家資料，尚未生效。</span>
                     已擋 <b>{{ data.fence.total.toLocaleString() }}</b> 次（今天 <b>{{ data.fence.today.toLocaleString() }}</b>，重啟歸零）<span v-if="data.fence.lastTime">；最近 {{ vm_time(data.fence.lastTime) }}　{{ data.fence.lastIp }}（{{ data.fence.lastCountry || '查不到國家' }}）</span>
                 </template>
@@ -282,7 +282,7 @@
 
             <div v-if="tab === 'blacklist'">
                 <div style="font-size:13px; color:#666; line-height:1.7; margin-bottom:8px;">
-                    名單裡的 IP 一連進來就直接斷線。要加入請到「異常請求」分頁，按該筆 IP 旁的「加入黑名單」。本機永遠不擋。
+                    名單裡的 IP 一連進來就回 403。要加入請到「異常請求」分頁，按該筆 IP 旁的「加入黑名單」。本機永遠不擋。
                 </div>
                 <div v-if="data.blacklist.length === 0" style="color:#888; padding:12px 0;">目前沒有黑名單規則。</div>
                 <div v-else class="table-responsive">
@@ -336,7 +336,7 @@
                                 <img v-if="data.countries && data.countries[ev.ip]" :src="vm_flag(data.countries[ev.ip])" :title="vm_country(data.countries[ev.ip]) + '（' + data.countries[ev.ip] + '）'" :alt="data.countries[ev.ip]" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'">
                                 {{ ev.ip }}
                                 <span v-if="vm_isBlocked(ev)" class="badge bg-dark" title="這個 IP 已在黑名單裡" style="margin-left:4px; font-family:sans-serif;">已封鎖</span>
-                                <button v-else type="button" class="btn btn-outline-danger" style="padding:0 5px; font-size:11px; margin-left:4px; line-height:1.4;" title="把這個 IP（或同一段）加入黑名單，之後直接斷線" v-on:click="vm_blOpen(ev.ip)"><i class="fa fa-ban"></i> 加入黑名單</button>
+                                <button v-else type="button" class="btn btn-outline-danger" style="padding:0 5px; font-size:11px; margin-left:4px; line-height:1.4;" title="把這個 IP（或同一段）加入黑名單，之後一律回 403" v-on:click="vm_blOpen(ev.ip)"><i class="fa fa-ban"></i> 加入黑名單</button>
                                 <span v-if="ev.suspicious || vm_badCountry(ev)" class="badge bg-danger" :title="vm_suspiciousTitle(ev)" style="margin-left:4px;">可疑</span>
                                 <span v-if="ev.kind === 'login'" class="badge" :class="ev.locked ? 'bg-danger' : 'bg-warning text-dark'" style="margin-left:4px; font-family:sans-serif;">管理者登入失敗</span>
                             </td>
@@ -355,7 +355,7 @@
             <div v-if="blDialog" style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;" v-on:click.self="vm_blClose()" v-on:keydown.esc="vm_blClose()">
                 <div style="background:#fff; border-radius:12px; padding:20px; width:100%; max-width:420px;">
                     <h2 class="h5" style="margin-bottom:12px;"><i class="fa fa-ban"></i> 加入黑名單</h2>
-                    <div style="font-size:13px; color:#666; margin-bottom:10px;">加入後，符合的連線一進來就直接被斷線，立即生效。</div>
+                    <div style="font-size:13px; color:#666; margin-bottom:10px;">加入後，符合的連線一進來就回 403，立即生效。</div>
                     <label style="display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border:1px solid #dee2e6; border-radius:8px; margin-bottom:8px; cursor:pointer;" :style="blDialog.scope === 'ip' ? 'border-color:#dc3545; background:#fff5f5;' : ''">
                         <input type="radio" value="ip" v-model="blDialog.scope" style="margin-top:4px;">
                         <span>
