@@ -467,6 +467,9 @@ namespace WhatSearch.Core
         /// <summary>最多調低幾 dB</summary>
         [JsonPropertyName("maxCutDb")]
         public double MaxCutDb { get; set; } = 20.0;
+        /// <summary>專輯音量平衡：與整張中位數差幾 dB 以上才調整</summary>
+        [JsonPropertyName("albumThresholdDb")]
+        public double AlbumThresholdDb { get; set; } = 4.0;
     }
 
     public class UploadConfig

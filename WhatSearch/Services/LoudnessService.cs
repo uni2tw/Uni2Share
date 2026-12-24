@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using NLayer;
@@ -19,6 +20,11 @@ namespace WhatSearch.Services
         /// <summary>只排進背景分析（例如剛收藏時）</summary>
         void Enqueue(string fullPath);
         double TargetLufs { get; }
+        /// <summary>
+        /// 專輯音量平衡：以這批歌的響度中位數為基準，只回傳差距達門檻的歌要調整的 dB。
+        /// 還有歌沒分析完時不回傳任何調整量（中位數還不準），pending 為尚未完成的首數
+        /// </summary>
+        Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending);
     }
 
     public class LoudnessEntry
@@ -35,7 +41,7 @@ namespace WhatSearch.Services
     /// <summary>
     /// 「我的最愛」單曲的音量平衡：以純 C#（NLayer 解碼 MP3 + BS.1770 響度量測）在背景分析，
     /// 結果依「路徑＋大小＋修改時間」存在 data/loudness.json。目前只支援 MP3；其他格式回報 unsupported，播放時維持原音量。
-    /// 只分析被收藏的單曲，數量少，單一背景執行緒、低優先權依序處理即可。
+    /// 分析被收藏的單曲，以及開了「專輯音量平衡」時瀏覽到的專輯；單一背景執行緒、低優先權依序處理。
     /// </summary>
     public class LoudnessService : ILoudnessService
     {
@@ -132,17 +138,66 @@ namespace WhatSearch.Services
                 return false;
             }
             view.Loudness = Math.Round(entry.Lufs.Value, 1);
-            view.GainDb = Math.Round(ComputeGainDb(entry), 1);
+            view.GainDb = Math.Round(ComputeGainDb(entry, config.Loudness.Target), 1);
             view.LoudnessState = StateReady;
             return false;
+        }
+
+        public Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending)
+        {
+            pending = 0;
+            var ready = new Dictionary<string, LoudnessEntry>();
+            foreach (var pair in idPaths)
+            {
+                FileInfo fi = new FileInfo(pair.Value);
+                if (fi.Exists == false || IsSupported(fi) == false)
+                {
+                    continue;
+                }
+                LoudnessEntry entry;
+                lock (gate)
+                {
+                    entries.TryGetValue(KeyOf(fi), out entry);
+                }
+                if (entry == null)
+                {
+                    Enqueue(pair.Value);
+                    pending++;
+                }
+                else if (entry.Failed == false && entry.Lufs.HasValue)
+                {
+                    ready[pair.Key] = entry;
+                }
+            }
+            var gains = new Dictionary<string, double>();
+            // 少於 3 首看不出哪一首是離群的
+            if (pending > 0 || ready.Count < 3)
+            {
+                return gains;
+            }
+            List<double> sorted = ready.Values.Select(e => e.Lufs.Value).OrderBy(x => x).ToList();
+            int mid = sorted.Count / 2;
+            double median = sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+            foreach (var pair in ready)
+            {
+                if (Math.Abs(median - pair.Value.Lufs.Value) >= config.Loudness.AlbumThresholdDb)
+                {
+                    double gain = Math.Round(ComputeGainDb(pair.Value, median), 1);
+                    if (gain != 0)
+                    {
+                        gains[pair.Key] = gain;
+                    }
+                }
+            }
+            return gains;
         }
 
         /// <summary>
         /// 增益 = 目標 - 量測響度；調高時受峰值限制（加完最高 -1 dBFS，避免爆音），再夾在設定的上下限內
         /// </summary>
-        double ComputeGainDb(LoudnessEntry entry)
+        double ComputeGainDb(LoudnessEntry entry, double target)
         {
-            double gain = config.Loudness.Target - entry.Lufs.Value;
+            double gain = target - entry.Lufs.Value;
             if (gain > 0 && entry.Peak > 0)
             {
                 // 峰值已經很高的歌沒有空間再調大，維持原音量（不會因此反而被調小）
