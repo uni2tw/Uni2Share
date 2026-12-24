@@ -522,6 +522,32 @@ namespace WhatSearch.WebAPIs
         /// <summary>
         /// 查詢 FLAC 轉 MP3 的狀態（前端在有「轉檔中」的歌曲時每幾秒呼叫一次）；first 是使用者點了還沒轉好的那首，移到佇列最前面。
         /// </summary>
+        /// <summary>專輯音量平衡：傳入專輯內歌曲的 id，回傳離群曲要調整的 dB；還在分析時 pending &gt; 0，前端稍後再問</summary>
+        [HttpPost]
+        [Route("api/loudness/album")]
+        public dynamic AlbumLoudness([FromBody] AlbumLoudnessModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || model.ids == null)
+            {
+                return BadRequest();
+            }
+            Dictionary<string, string> idPaths = new Dictionary<string, string>();
+            foreach (string id in model.ids.Take(200))
+            {
+                string path = string.IsNullOrEmpty(id) ? null : fimgr.GetPath(id);
+                if (string.IsNullOrEmpty(path) == false)
+                {
+                    idPaths[id] = path;
+                }
+            }
+            Dictionary<string, double> gains = loudnessService.GetAlbumGains(idPaths, out int pending);
+            return new { gains, pending };
+        }
+
         [HttpPost]
         [Route("api/transcode/status")]
         [UserAuthorize]
@@ -1870,6 +1896,11 @@ namespace WhatSearch.WebAPIs
         public class CueOpenModel
         {
             public string id { get; set; }
+        }
+
+        public class AlbumLoudnessModel
+        {
+            public List<string> ids { get; set; }
         }
 
         public class TranscodeStatusModel

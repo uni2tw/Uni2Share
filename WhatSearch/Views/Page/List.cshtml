@@ -688,6 +688,9 @@
                     <button v-if="isLoggedIn" type="button" v-on:click.stop="vm_menuAction(vm_showFavorites)">
                         <i class="fa-solid fa-heart"></i> 我的最愛
                     </button>
+                    <button v-if="isLoggedIn" type="button" role="menuitemcheckbox" :aria-checked="albumBalanceOn" title="專輯裡音量差太多的歌，播放時自動拉近（只支援 MP3）" v-on:click.stop="vm_toggleAlbumBalance()">
+                        <i :class="albumBalanceOn ? 'fa-solid fa-square-check' : 'fa-regular fa-square'"></i> 專輯音量平衡
+                    </button>
                     <button v-if="isLoggedIn" type="button" v-on:click.stop="vm_menuAction(vm_openPlayStats)">
                         <i class="fa fa-chart-simple"></i> 聽歌統計
                     </button>
@@ -1018,6 +1021,7 @@
                 <input type="checkbox" v-model="flacOriginal" /> FLAC 播原檔
             </label>
             <span v-if="transcodeEnabled && hasTranscode && !cueViewVisible && transcodePendingCount > 0" class="tc-badge tc-pending"><i class="fa fa-spinner fa-spin"></i> MP3 轉檔中 {{ transcodePendingCount }} 首</span>
+            <span v-if="albumBalanceText" style="color:#999;">{{ albumBalanceText }}</span>
             <span v-if="transcodeNote" style="color:#b26a00;">{{ transcodeNote }}</span>
         </div>
         <div v-if="musicGridVisible">
@@ -1032,6 +1036,7 @@
                     <div class="track-main">
                         <div class="track-title">{{ t.title }}</div>
                         <div v-if="t.artist" class="track-artist">{{ t.artist }}</div>
+                        <div v-if="albumBalanceOn && albumGains[t.item.id]" style="font-size:11px; color:#999;">{{ vm_albumGainText(t.item.id) }}</div>
                         <div v-if="t.item.id === resumeId && !t.item.playing" class="track-resume-tag"><i class="fa fa-clock-rotate-left"></i> 上次聽到這</div>
                         <div v-if="t.item.transcode_state && t.item.transcode_state !== 'ready'" class="tc-badge" :class="'tc-' + t.item.transcode_state"><i v-if="t.item.transcode_state === 'pending'" class="fa fa-spinner fa-spin"></i> {{ vm_transcodeText(t.item) }}</div>
                     </div>
@@ -1081,6 +1086,7 @@
                     <div v-if="item.artist || item.album" style="font-size: 11px;line-height:14px; color:#999; overflow:auto; white-space:nowrap">{{ formatArtistAlbum(item) }}</div>
                     <div v-if="item.path" style="font-size: 11px;line-height:14px; color:#999; overflow:auto; white-space:nowrap">{{ item.path }}</div>
                     <div v-if="item.type === 'music' && item.transcode_state && item.transcode_state !== 'ready'" class="tc-badge" :class="'tc-' + item.transcode_state"><i v-if="item.transcode_state === 'pending'" class="fa fa-spinner fa-spin"></i> {{ vm_transcodeText(item) }}</div>
+                    <div v-if="albumBalanceOn && albumBalanceIds.length && albumGains[item.id]" style="font-size:11px; line-height:14px; color:#999;">{{ vm_albumGainText(item.id) }}</div>
                     <div v-if="favView && favTabEff === 'track' && item.loudness_state" style="font-size: 11px;line-height:14px; color:#999; white-space:nowrap">{{ vm_loudnessText(item) }}</div>
                     <div style="font-size: 12px;line-height:12px; color:gray; display:flex; flex-direction:row; justify-content:space-between; align-items:center; gap:8px;">
                         <div v-if="item.rateable" style="flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ vm_shortDate(item.modify) }}</div>
@@ -1829,6 +1835,11 @@
                     favPollTimer: null,
                     loudnessOn: true,
                     playQueueGain: false,
+                    // 專輯音量平衡（功能表勾選，預設關）：playQueueAlbum 表示目前的播放佇列來自專輯頁
+                    albumBalanceOn: false,
+                    playQueueAlbum: false,
+                    albumGains: {},
+                    albumStatus: {},
                     audioCtx: null,
                     gainNode: null,
                     trackGain: 1,
@@ -2001,6 +2012,28 @@
                     let list = this.allItems.slice();
                     (this.discGroups || []).forEach(d => (d.items || []).forEach(t => list.push(t)));
                     return list;
+                },
+                // 目前資料夾頁裡可做音量平衡的歌曲 id（不管有沒有啟用專輯評分）；我的最愛、新上架、搜尋結果、少於 3 首是空陣列
+                albumBalanceIds: function() {
+                    if (!this.isLoggedIn || this.favView || this.newsView || this.searchPerformed) {
+                        return [];
+                    }
+                    let tracks = this.musicGridVisible ? this.musicFolder.tracks.map(t => t.item) : this.items.filter(t => t.type === 'music');
+                    let ids = tracks.filter(t => !t.cueTrack).map(t => t.id);
+                    return ids.length >= 3 ? ids : [];
+                },
+                albumBalanceKey: function() {
+                    return this.albumBalanceIds.join('|');
+                },
+                albumBalanceText: function() {
+                    let status = this.albumStatus[this.albumBalanceKey];
+                    if (!this.albumBalanceOn || !this.albumBalanceIds.length || !status) {
+                        return '';
+                    }
+                    if (status.pending > 0) {
+                        return '專輯音量平衡：分析中（剩 ' + status.pending + ' 首）';
+                    }
+                    return status.adjusted > 0 ? '專輯音量平衡：調整 ' + status.adjusted + ' 首' : '專輯音量平衡：沒有差異太大的歌';
                 },
                 hasTranscode: function() {
                     return this.transcodeItems.some(t => t.transcode_state);
@@ -2409,6 +2442,9 @@
                         this.vm_applyTrackGain(this.nowPlaying.id);
                     }
                 },
+                albumBalanceKey: function () {
+                    this.vm_loadAlbumGains();
+                },
                 autoNext: function (v) {
                     try { window.localStorage.setItem('autoNext', v ? '1' : '0'); } catch (e) { }
                 },
@@ -2428,6 +2464,7 @@
                     let savedLoudness = window.localStorage.getItem('loudnessOn');
                     if (savedLoudness !== null) { this.loudnessOn = savedLoudness === '1'; }
                     this.flacOriginal = window.localStorage.getItem('flacOriginal') === '1';
+                    this.albumBalanceOn = window.localStorage.getItem('albumBalanceOn') === '1';
                     let savedRate = parseFloat(window.localStorage.getItem('videoRate'));
                     if (savedRate > 0) { this.videoRate = savedRate; }
                     let savedProgress = window.localStorage.getItem('videoProgress');
@@ -4450,7 +4487,56 @@
                     }
                     return '無法分析音量（維持原音量）';
                 },
-                // 播放單曲時套用音量平衡：只有從「我的最愛」單曲分頁開始的佇列才會用；其他情況增益為 0 dB。
+                // 開了「專輯音量平衡」時，進專輯頁就問伺服器；還在分析的每 4 秒再問一次（離開頁面也問到完，正在播的佇列才拿得到）
+                vm_loadAlbumGains: function () {
+                    let ids = this.albumBalanceIds.slice();
+                    let key = this.albumBalanceKey;
+                    if (!this.albumBalanceOn || !ids.length) {
+                        return;
+                    }
+                    this.albumPolls = this.albumPolls || {};
+                    if (this.albumPolls[key]) {
+                        return;
+                    }
+                    this.albumPolls[key] = true;
+                    let failures = 0;
+                    let ask = () => {
+                        api.albumLoudness(ids).then(res => {
+                            failures = 0;
+                            let gains = res.data.gains || {};
+                            let pending = res.data.pending || 0;
+                            ids.forEach(id => { delete this.albumGains[id]; });
+                            Object.assign(this.albumGains, gains);
+                            this.albumStatus[key] = { pending: pending, adjusted: Object.keys(gains).length };
+                            if (pending > 0 && this.albumBalanceOn) {
+                                setTimeout(ask, 4000);
+                            } else {
+                                delete this.albumPolls[key];
+                            }
+                        }).catch(() => {
+                            if (++failures < 3 && this.albumBalanceOn) {
+                                setTimeout(ask, 4000);
+                            } else {
+                                delete this.albumPolls[key];
+                            }
+                        });
+                    };
+                    ask();
+                },
+                // 要在點擊當下直接套用：iOS 只有在使用者手勢裡建立的 AudioContext 才會出聲
+                vm_toggleAlbumBalance: function () {
+                    this.albumBalanceOn = !this.albumBalanceOn;
+                    try { window.localStorage.setItem('albumBalanceOn', this.albumBalanceOn ? '1' : '0'); } catch (e) { }
+                    this.vm_loadAlbumGains();
+                    if (this.nowPlaying.id && this.playQueueAlbum) {
+                        this.vm_applyTrackGain(this.nowPlaying.id);
+                    }
+                },
+                vm_albumGainText: function (id) {
+                    let g = this.albumGains[id];
+                    return '調整 ' + (g > 0 ? '+' : '') + g + ' dB';
+                },
+                // 播放單曲時套用音量平衡：「我的最愛」單曲分頁的佇列用 gain_db，專輯頁的佇列用 albumGains；其他情況增益為 0 dB。
                 // Web Audio 的 GainNode 在需要時才建立（建立前完全不碰 Web Audio），之後維持接在播放元件上
                 vm_ensureAudioGraph: function () {
                     if (this.gainNode) {
@@ -4485,10 +4571,17 @@
                 },
                 vm_applyTrackGain: function (id) {
                     let item = this.playQueue.find(t => t.id === id) || this.items.find(t => t.id === id);
-                    let db = (this.playQueueGain && this.loudnessOn && item && typeof item.gain_db === 'number') ? item.gain_db : 0;
+                    let trackBalance = this.playQueueGain && this.loudnessOn;
+                    let albumBalance = this.playQueueAlbum && this.albumBalanceOn;
+                    let db = 0;
+                    if (trackBalance && item && typeof item.gain_db === 'number') {
+                        db = item.gain_db;
+                    } else if (albumBalance) {
+                        db = this.albumGains[id] || 0;
+                    }
                     // 從「我的最愛」單曲佇列開始播放時（使用者剛點了一首歌）就先建立 Web Audio，
                     // 之後自動接播的歌曲不是使用者手勢，那時才建立的話 iOS 會讓 AudioContext 停在 suspended 而沒有聲音
-                    if (!this.gainNode && !(this.playQueueGain && this.loudnessOn)) {
+                    if (!this.gainNode && !trackBalance && !albumBalance) {
                         return;
                     }
                     if (!this.vm_ensureAudioGraph()) {
@@ -4934,6 +5027,7 @@
                             this.playQueue = idx === -1 ? [item] : musicItems;
                             this.playQueueIndex = idx === -1 ? 0 : idx;
                             this.playQueueGain = this.favView && this.favTabEff === 'track';
+                            this.playQueueAlbum = this.albumBalanceIds.indexOf(item.id) !== -1;
                             this.playCoverUrl = (this.musicGridVisible && this.videoCoverUrl)
                                 ? this.videoCoverUrl
                                 : this.vm_findCoverUrl(musicItems);
@@ -5146,6 +5240,7 @@
                     this.playQueue = items;
                     this.playQueueIndex = idx;
                     this.playQueueGain = false;
+                    this.playQueueAlbum = false;
                     this.playCoverUrl = this.videoCoverUrl || '';
                     this.vm_playMusic(item.get_url, item.id);
                 },
