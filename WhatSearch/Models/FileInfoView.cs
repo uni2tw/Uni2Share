@@ -74,6 +74,9 @@ namespace WhatSearch.Models
         /// <summary>音量平衡的狀態：ready / pending / failed / unsupported；不是「我的最愛」單曲則為 null</summary>
         [JsonPropertyName("loudness_state")]
         public string LoudnessState { get; set; }
+        /// <summary>ReplayGain 標籤要留意的事：rg1 / mismatch；只給管理者</summary>
+        [JsonPropertyName("loudness_note")]
+        public string LoudnessNote { get; set; }
         /// <summary>FLAC 轉 MP3 的狀態：ready / pending / failed；不是 FLAC 或沒有啟用轉檔為 null</summary>
         [JsonPropertyName("transcode_state")]
         public string TranscodeState { get; set; }
