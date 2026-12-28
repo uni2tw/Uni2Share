@@ -31,12 +31,24 @@ namespace WhatSearch.Services
         public string Played { get; set; }
         [JsonPropertyName("playedOn")]
         public DateTime? PlayedTime { get; set; }
+        /// <summary>AI 代理人當天的 API 呼叫次數；CallsDay（yyyy-MM-dd，伺服器時間）不是今天就代表今天還沒呼叫</summary>
+        [JsonPropertyName("callsDay")]
+        public string CallsDay { get; set; }
+        [JsonPropertyName("calls")]
+        public int Calls { get; set; }
+
+        public int CallsToday()
+        {
+            return CallsDay == DateTime.Now.ToString("yyyy-MM-dd") ? Calls : 0;
+        }
     }
 
     public interface IActivityService
     {
         /// <summary>記一次來訪；device、ip 可以是 null（不更新）</summary>
         void Seen(string member, string device, string ip);
+        /// <summary>當天的 API 呼叫次數加一（只給 AI 代理人用）</summary>
+        void CountCall(string member);
         /// <summary>記最後瀏覽的資料夾（relPath：/分享名/資料夾）</summary>
         void SetFolder(string member, string relPath);
         /// <summary>記最後播放的檔案（relPath：/分享名/資料夾/檔名）。同一個檔案的連續請求（Range、拖進度）不會一直更新時間</summary>
@@ -139,6 +151,26 @@ namespace WhatSearch.Services
             }
         }
 
+        public void CountCall(string member)
+        {
+            if (string.IsNullOrEmpty(member))
+            {
+                return;
+            }
+            lock (thisLock)
+            {
+                MemberActivity a = Entry(member);
+                string today = DateTime.Now.ToString("yyyy-MM-dd");
+                if (a.CallsDay != today)
+                {
+                    a.CallsDay = today;
+                    a.Calls = 0;
+                }
+                a.Calls++;
+                dirty = true;
+            }
+        }
+
         public void SetFolder(string member, string relPath)
         {
             if (string.IsNullOrEmpty(member) || string.IsNullOrEmpty(relPath))
@@ -196,7 +228,9 @@ namespace WhatSearch.Services
                     Folder = a.Folder,
                     FolderTime = a.FolderTime,
                     Played = a.Played,
-                    PlayedTime = a.PlayedTime
+                    PlayedTime = a.PlayedTime,
+                    CallsDay = a.CallsDay,
+                    Calls = a.Calls
                 };
             }
         }
