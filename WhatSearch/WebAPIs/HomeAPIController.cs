@@ -173,7 +173,7 @@ namespace WhatSearch.WebAPIs
                     {
                         string childPath = fimgr.GetPath(item.Id);
                         ratingService.Apply(item, childPath, me);
-                        if (item.Rateable == true)
+                        if (item.Rateable == true && item.Movie != true)
                         {
                             int related = relatedService.CountForName(Path.GetFileName(childPath.TrimEnd('\\', '/')));
                             item.RelatedCount = related > 0 ? related : (int?)null;
@@ -182,7 +182,7 @@ namespace WhatSearch.WebAPIs
                         {
                             ratingService.ApplyAlbumListRating(item, childPath, me);        // 專輯：已評分的才在列表上顯示星星
                         }
-                        else if (unplayableService.Get(ratingService.Resolve(Path.GetFileName(childPath.TrimEnd('\\', '/'))).Key) != null)
+                        else if (item.Movie != true && unplayableService.Get(ratingService.Resolve(Path.GetFileName(childPath.TrimEnd('\\', '/'))).Key) != null)
                         {
                             item.Unplayable = true;        // 動畫：管理者標註過無法播放，列表上顯示提醒
                         }
@@ -196,12 +196,13 @@ namespace WhatSearch.WebAPIs
                     UnplayableInfo mark = unplayableService.Get(animeInfo.Key);
                     currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), note = ratingService.GetNote(animeInfo.Key, User.Identity.Name), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
                 }
-                else if (User.IsInRole("Admin") && ratingService.IsMovieFolder(folderPath))
+                else if (ratingService.IsMovieFolder(folderPath))
                 {
-                    // 電影資料夾：只給管理者，目前只有封面與改圖；name 維持資料夾名稱（麵包屑、標題照舊），keyword 是搜尋框的預設文字（片名＋年份），沒有評分
+                    // 電影資料夾：評分與短評（和動畫分開記）；keyword 是改圖搜尋框的預設文字（片名＋年份，只有管理者用得到）
                     DirectoryInfo movieDir = new DirectoryInfo(folderPath);
                     MovieNameParser.Parse(movieDir.Name, movieDir.Parent == null ? null : movieDir.Parent.Name, out string movieTitle, out int? movieYear);
-                    currentRating = new { id = model.p, name = movieDir.Name, keyword = MovieNameParser.BuildKeyword(movieTitle, movieYear), rating = (double?)null, kind = "movie", unplayable = false, unplayable_by = (string)null, unplayable_time = (long?)null };
+                    RatingInfo movie = ratingService.ResolveMovie(movieDir.Name, me);
+                    currentRating = new { id = model.p, name = movie.Plain, keyword = MovieNameParser.BuildKeyword(movieTitle, movieYear), rating = movie.Rating, kind = "movie", note = User.Identity.IsAuthenticated ? ratingService.GetNote(movie.Key, User.Identity.Name) : null, unplayable = false, unplayable_by = (string)null, unplayable_time = (long?)null };
                 }
                 else if (ratingService.IsAlbumShare(folderPath) && (discs != null || items.Count(t => t.Type == Helper.ConstStrings.Music) >= 2))
                 {
@@ -1155,7 +1156,11 @@ namespace WhatSearch.WebAPIs
                 return NotFound("找不到這個資料夾");
             }
             RatingInfo info;
-            if (ratingService.IsRateable(folderPath))
+            if (ratingService.IsMovieFolder(folderPath))
+            {
+                info = ratingService.ResolveMovie(new DirectoryInfo(folderPath).Name, User.Identity.Name);
+            }
+            else if (ratingService.IsRateable(folderPath))
             {
                 info = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
             }
@@ -1189,11 +1194,13 @@ namespace WhatSearch.WebAPIs
             {
                 return NotFound("找不到這個資料夾");
             }
-            if (ratingService.IsRateable(folderPath) == false)
+            bool movieNote = ratingService.IsMovieFolder(folderPath);
+            if (movieNote == false && ratingService.IsRateable(folderPath) == false)
             {
                 return BadRequest("這個資料夾不支援短評");
             }
-            RatingInfo info = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
+            string noteName = new DirectoryInfo(folderPath).Name;
+            RatingInfo info = movieNote ? ratingService.ResolveMovie(noteName, User.Identity.Name) : ratingService.Resolve(noteName);
             ratingService.SetNote(info.Key, model.note, User.Identity.Name);
             return new { ok = true, note = ratingService.GetNote(info.Key, User.Identity.Name) };
         }

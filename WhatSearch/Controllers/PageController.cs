@@ -686,6 +686,7 @@ namespace WhatSearch.Controllers
                         exists = Ioc.Get<IUserService>().GetMember(u.Name) != null,
                         count = u.Count,
                         anime = u.Anime,
+                        movie = u.Movie,
                         album = u.Album,
                         avg = u.Avg,
                         dist = u.Dist
@@ -694,6 +695,7 @@ namespace WhatSearch.Controllers
                     divergent = insights.Divergent
                 },
                 animeShares = rc != null && rc.Shares != null ? rc.Shares : new List<string>(),
+                movieShares = rc != null && rc.Movies != null && rc.Movies.Shares != null ? rc.Movies.Shares : new List<string>(),
                 albumShares = rc != null && rc.Albums != null && rc.Albums.Shares != null ? rc.Albums.Shares : new List<string>()
             };
         }

@@ -9,7 +9,7 @@ namespace WhatSearch.Models
         /// <summary>ratings.json 裡的 key（專輯有 album| 前綴）</summary>
         [JsonPropertyName("key")]
         public string Key { get; set; }
-        /// <summary>anime（動畫）／album（專輯）</summary>
+        /// <summary>anime（動畫）／movie（電影）／album（專輯）</summary>
         [JsonPropertyName("kind")]
         public string Kind { get; set; }
         /// <summary>去掉前綴後的名稱</summary>
@@ -52,6 +52,8 @@ namespace WhatSearch.Models
         public int Anime { get; set; }
         [JsonPropertyName("album")]
         public int Album { get; set; }
+        [JsonPropertyName("movie")]
+        public int Movie { get; set; }
         /// <summary>平均給分；沒有評分時為 0</summary>
         [JsonPropertyName("avg")]
         public double Avg { get; set; }
@@ -65,7 +67,7 @@ namespace WhatSearch.Models
     {
         [JsonPropertyName("name")]
         public string Name { get; set; }
-        /// <summary>anime（動畫）／album（專輯）</summary>
+        /// <summary>anime（動畫）／movie（電影）／album（專輯）</summary>
         [JsonPropertyName("kind")]
         public string Kind { get; set; }
         /// <summary>幾位使用者評過</summary>
@@ -104,6 +106,8 @@ namespace WhatSearch.Models
         public bool AnimeChecked { get; set; }
         [JsonPropertyName("albumChecked")]
         public bool AlbumChecked { get; set; }
+        [JsonPropertyName("movieChecked")]
+        public bool MovieChecked { get; set; }
         /// <summary>無法檢查的原因</summary>
         [JsonPropertyName("errors")]
         public List<string> Errors { get; set; } = new List<string>();

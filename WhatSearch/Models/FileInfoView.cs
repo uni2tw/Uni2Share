@@ -44,7 +44,10 @@ namespace WhatSearch.Models
         /// <summary>修改時間（UTC，自 1970-01-01 起的毫秒數），供前端依時間排序；畫面上顯示的 modify 是文字，無法正確排序</summary>
         [JsonPropertyName("modify_ts")]
         public long? ModifyTs { get; set; }
-        /// <summary>是否為可評分的資料夾（動畫）；其他為 null</summary>
+        /// <summary>可評分的資料夾是電影（不是動畫）時為 true；其他為 null</summary>
+        [JsonPropertyName("movie")]
+        public bool? Movie { get; set; }
+        /// <summary>是否為可評分的資料夾（動畫、電影）；其他為 null</summary>
         [JsonPropertyName("rateable")]
         public bool? Rateable { get; set; }
         /// <summary>可評分資料夾去掉結尾星等後的名稱，用來顯示</summary>
