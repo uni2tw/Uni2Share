@@ -2508,6 +2508,7 @@
                     if (this.isLoggedIn) {
                         this.vm_loadFavorites();
                         this.vm_loadPins();
+                        this.vm_importSortPrefs();
                     }
                 }).catch(err => {
                     console.log('error response from api.info with ', err.response);
@@ -3320,7 +3321,7 @@
                     }
                     this.vm_getFolder(this.vm_pathToId(path), true, true);
                 },
-                // ----- 資料夾排序：以資料夾為單位記在這個瀏覽器（localStorage 的 sortPrefs），預設維持伺服器給的順序 -----
+                // ----- 資料夾排序：以資料夾為單位。登入者記在帳號（跨裝置一致，跟著 api/folder 回傳），未登入記在這個瀏覽器（localStorage 的 sortPrefs）；預設維持伺服器給的順序 -----
                 vm_readSortPrefs: function () {
                     try {
                         let o = JSON.parse(window.localStorage.getItem('sortPrefs') || '{}');
@@ -3329,9 +3330,34 @@
                         return {};
                     }
                 },
-                vm_loadSortPref: function (folderId, isRatingList) {
+                // 這台裝置原本記的排序，第一次登入時匯入帳號（只補帳號裡沒有的），只做一次
+                vm_importSortPrefs: function () {
+                    let local = this.vm_readSortPrefs();
+                    try {
+                        if (window.localStorage.getItem('sortPrefsImported') || Object.keys(local).length === 0) {
+                            return;
+                        }
+                    } catch (e) {
+                        return;
+                    }
+                    api.importSortPrefs(local).then(res => {
+                        try { window.localStorage.setItem('sortPrefsImported', '1'); } catch (e) { }
+                        // 目前這一頁可能在匯入完成前就載入了
+                        let mode = (res.data.sorts || {})[this.sortFolderId];
+                        if (mode) {
+                            this.sortMode = mode;
+                        }
+                    }).catch(err => {
+                        console.log('error response from api.importSortPrefs with ', err.response);
+                    });
+                },
+                // serverSort：api/folder 回傳的帳號設定；空字串是沒選過，null（未登入）才看瀏覽器記的
+                vm_loadSortPref: function (folderId, isRatingList, serverSort) {
                     // 已存的選擇不在清單內（例如 1.10.0 曾有的「大小」排序）就視為預設
                     let valid = ['default', 'name', 'time_desc', 'time_asc', 'rating_desc', 'rating_asc'];
+                    if (typeof serverSort === 'string') {
+                        return valid.indexOf(serverSort) !== -1 && (isRatingList || serverSort.indexOf('rating_') !== 0) ? serverSort || 'default' : 'default';
+                    }
                     let mode = folderId ? this.vm_readSortPrefs()[folderId] : null;
                     if (mode && valid.indexOf(mode) !== -1 && (isRatingList || mode.indexOf('rating_') !== 0)) {
                         return mode;
@@ -3350,6 +3376,12 @@
                     let id = this.sortFolderId;
                     if (!id) {
                         return;
+                    }
+                    if (this.isLoggedIn) {
+                        api.setSortPref(id, this.sortMode).catch(err => {
+                            console.log('error response from api.setSortPref with ', err.response);
+                            this.vm_toast('排序方式沒有存到帳號，請稍後再試');
+                        });
                     }
                     let prefs = this.vm_readSortPrefs();
                     delete prefs[id];
@@ -6248,7 +6280,7 @@
                     this.vm_markPlaying(res.items, res.discs);
                     // 排序記憶的 key：同一個資料夾從網址進入與從上層點進去的 id 不同（有無開頭的 /），所以用伺服器回傳的標準路徑；根目錄不記
                     this.sortFolderId = res.id ? (res.url || res.id) : '';
-                    this.sortMode = this.vm_loadSortPref(this.sortFolderId, items.some(t => t.rateable || t.album_rating > 0));
+                    this.sortMode = this.vm_loadSortPref(this.sortFolderId, items.some(t => t.rateable || t.album_rating > 0), res.sort);
                     this.allItems = items;
                     this.notFound = null;
                     this.loadError = '';

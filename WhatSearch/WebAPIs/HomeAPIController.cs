@@ -211,11 +211,15 @@ namespace WhatSearch.WebAPIs
                     albumNote = BuildAlbumNote(folderPath);
                 }
             }
+            //pushState會用到url
+            string folderUrl = PathUtility.GetRelativePath(fimgr.GetPath(model.p));
+            // 登入者的排序選擇跟著清單一起回傳：空字串＝沒選過（用預設），null＝未登入（前端用瀏覽器記的）
+            string sort = User.Identity.IsAuthenticated ? Ioc.Get<ISortPrefService>().Get(User.Identity.Name, folderUrl) ?? "" : null;
             return new
             {
                 id = model.p,
-                //pushState會用到url
-                url = PathUtility.GetRelativePath(fimgr.GetPath(model.p)),
+                url = folderUrl,
+                sort,
                 message = "找到 " + items.Count + " 筆.",
                 items,
                 discs = discs == null ? null : discs.Select(d => new { id = d.Id, no = d.No, title = d.Title, items = d.Items }),
@@ -1215,6 +1219,38 @@ namespace WhatSearch.WebAPIs
             return new { ok = true };
         }
 
+        /// <summary>記下這位會員在某個資料夾選的排序方式</summary>
+        [HttpPost]
+        [Route("api/sortpref")]
+        public dynamic SetSortPref([FromBody] SortPrefInputModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || Ioc.Get<ISortPrefService>().Set(User.Identity.Name, model.folder, model.sort) == false)
+            {
+                return BadRequest("參數錯誤");
+            }
+            return new { ok = true };
+        }
+
+        /// <summary>把瀏覽器原本記的排序匯入帳號：只補伺服器沒有的資料夾</summary>
+        [HttpPost]
+        [Route("api/sortprefs/import")]
+        public dynamic ImportSortPrefs([FromBody] SortPrefImportModel model)
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return Unauthorized();
+            }
+            if (model == null || model.items == null)
+            {
+                return BadRequest("參數錯誤");
+            }
+            return new { sorts = Ioc.Get<ISortPrefService>().Import(User.Identity.Name, model.items) };
+        }
+
         /// <summary>加入/移除最愛。kind: album（資料夾 id）或 track（音樂檔 id）</summary>
         [HttpPost]
         [Route("api/favorites")]
@@ -1697,6 +1733,17 @@ namespace WhatSearch.WebAPIs
         {
             public string id { get; set; }
             public string note { get; set; }
+        }
+
+        public class SortPrefInputModel
+        {
+            public string folder { get; set; }
+            public string sort { get; set; }
+        }
+
+        public class SortPrefImportModel
+        {
+            public Dictionary<string, string> items { get; set; }
         }
 
         public class PinInputModel

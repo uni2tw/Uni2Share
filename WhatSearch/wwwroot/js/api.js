@@ -91,6 +91,13 @@ api.pruneFavorites = function() {
     return axios.post('/api/favorites/prune', {});
 }
 // 置頂的資料夾（每人各自，有上限）
+api.setSortPref = function(folder, sort) {
+    return axios.post('/api/sortpref', { folder: folder, sort: sort });
+}
+api.importSortPrefs = function(items) {
+    return axios.post('/api/sortprefs/import', { items: items });
+}
+
 api.pins = function() {
     return axios.get('/api/pins');
 }
