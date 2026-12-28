@@ -1,6 +1,6 @@
 # Uni2Share API 說明（給 AI 代理人）
 
-適用版本：1.61.68 起。文件裡的 `{BASE}` 是站台網址、`{TOKEN}` 是你的 token（`wsa_` 開頭），兩者都由管理者提供。token 不要寫進回覆、紀錄或任何公開的地方。
+適用版本：1.61.68 起（電影評分 1.61.72 起）。文件裡的 `{BASE}` 是站台網址、`{TOKEN}` 是你的 token（`wsa_` 開頭），兩者都由管理者提供。token 不要寫進回覆、紀錄或任何公開的地方。
 
 ## 連線方式
 
@@ -24,7 +24,7 @@ Content-Type: application/json
 
 - **id**：資料夾和檔案都用一個不透明的字串代表。一律使用 API 回傳的 `id`，不要自己組。放進網址查詢字串時要做 URL 編碼。
 - 清單項目的常見欄位：`id`、`title`、`type`、`get_url`（檔案網址）、`size`、`modify`、`modify_ts`（UTC 毫秒，排序用這個）。
-- 動畫與專輯資料夾另有：`rating`（動畫）、`album_rating`（專輯）、`title_plain`（去掉結尾星號的名稱）、`rateable`、`related_count`、`unplayable`。沒有值的欄位代表沒有資料。
+- 動畫、電影與專輯資料夾另有：`rating`（動畫、電影；電影另有 `movie: true`）、`album_rating`（專輯）、`title_plain`（去掉結尾星號的名稱）、`rateable`、`related_count`、`unplayable`。沒有值的欄位代表沒有資料。
 
 ## 瀏覽與搜尋
 
@@ -39,7 +39,7 @@ Content-Type: application/json
 
 - `items`：子資料夾和檔案。
 - `breadcrumbs`：目前位置。
-- `current`：目前資料夾可評分時才有，含 `name`、`rating`、`kind`（`anime`／`album`），動畫另有 `note`（你自己的短評）。
+- `current`：目前資料夾可評分時才有，含 `name`、`rating`、`kind`（`anime`／`movie`／`album`），動畫和電影另有 `note`（你自己的短評）。
 - `note`：專輯介紹（`html`），沒有是 null。
 - `notFound: true`：資料夾不存在（例如改名了），看 `suggestions` 找新的。
 
@@ -53,7 +53,7 @@ curl -s -X POST {BASE}/api/search -H "Authorization: Bearer {TOKEN}" -H "Content
 
 - **查評分**：沒有「列出全部評分」的 API。用 `/api/folder` 或 `/api/search` 看清單裡的 `rating`／`album_rating`。要找全部，需逐層列資料夾。
 - **寫評分**：不行（`POST /api/rating` 回 403）。要改分請告訴使用者自己在網頁上改。
-- **短評（你自己的，只有動畫資料夾）**：`POST /api/ratingnote` `{"id":"<資料夾 id>","note":"內容"}`，最多 200 字，空字串是清除。
+- **短評（你自己的，只有動畫和電影資料夾）**：`POST /api/ratingnote` `{"id":"<資料夾 id>","note":"內容"}`，最多 200 字，空字串是清除。
 
 ## 關聯推薦
 

@@ -29,6 +29,8 @@ namespace WhatSearch.Services
         void SetNote(string key, string note, string user);
         /// <summary>這個資料夾是電影資料夾（在 rating.movies 設定的分享根與層數）；同時是動畫資料夾時一律算動畫（回傳 false）</summary>
         bool IsMovieFolder(string folderFullPath);
+        /// <summary>電影名稱 → 評分用的名稱與這位使用者的評分（key 加 movie| 前綴，與動畫、專輯分開；結尾星等的規則和動畫一樣）</summary>
+        RatingInfo ResolveMovie(string folderName, string user);
         /// <summary>這個資料夾位在啟用專輯評分的分享根底下，而且不是分享根本身、也不是專輯裡的光碟或附屬資料夾（Disc 1、Scans…）；還要由呼叫端確認它是專輯</summary>
         bool IsAlbumShare(string folderFullPath);
         /// <summary>專輯名稱 → 評分用的名稱與評分（key 加 album| 前綴，與動畫分開）；沒有評分為 null</summary>
@@ -64,7 +66,7 @@ namespace WhatSearch.Services
     }
 
     /// <summary>
-    /// 動畫（追番）與專輯的星等評分，每位使用者一份，存在 data/ratings.users.json（{ 使用者: { 名稱: 評分 } }）。
+    /// 動畫（追番）、電影與專輯的星等評分，每位使用者一份，存在 data/ratings.users.json（{ 使用者: { 名稱: 評分 } }）。
     /// 1.38.0 以前是全站共用一份（data/ratings.json，{ 名稱: 評分 }）；那份現在當成「舊的共用評分」：
     /// 使用者自己沒評過的項目暫時還是看得到它，管理者可以用「評分管理」頁把它整份轉給某位使用者（轉完清空）。
     /// 評分記在系統裡而不是改資料夾名稱，所以不會改變資料夾 id（續播進度、收藏、書籤都不受影響）；
@@ -325,17 +327,65 @@ namespace WhatSearch.Services
 
         public void Apply(FileInfoView view, string folderFullPath, string user)
         {
-            if (IsRateable(folderFullPath) == false)
+            bool movie = IsMovieFolder(folderFullPath);
+            if (movie == false && IsRateable(folderFullPath) == false)
             {
                 return;
             }
-            RatingInfo info = Resolve(Path.GetFileName(folderFullPath.TrimEnd('\\', '/')), user);
+            string name = Path.GetFileName(folderFullPath.TrimEnd('\\', '/'));
+            RatingInfo info = movie ? ResolveMovie(name, user) : Resolve(name, user);
+            view.Movie = movie ? true : (bool?)null;
             view.Rateable = true;
             view.TitlePlain = info.Plain;
             view.Rating = info.Rating;
         }
 
         const string AlbumKeyPrefix = "album|";
+        const string MovieKeyPrefix = "movie|";
+
+        static string MovieKey(string folderName)
+        {
+            return MovieKeyPrefix + AnimeKey(folderName);
+        }
+
+        public RatingInfo ResolveMovie(string folderName, string user)
+        {
+            // 名稱與預設星等沿用動畫的規則，只是 key 分開：同名的動畫和電影各自記
+            RatingInfo info = Resolve(folderName);
+            string key = MovieKeyPrefix + info.Key;
+            double? rating;
+            lock (thisLock)
+            {
+                rating = Lookup(key, user);
+            }
+            return new RatingInfo { Key = key, Plain = info.Plain, Rating = rating ?? SuffixRating(folderName) };
+        }
+
+        // 資料夾名稱結尾的 (★★★☆)；沒有是 null
+        static double? SuffixRating(string folderName)
+        {
+            Match m = SuffixRegex.Match(folderName ?? string.Empty);
+            if (m.Success == false)
+            {
+                return null;
+            }
+            string stars = m.Groups[1].Value;
+            return Math.Min(5.0, stars.Count(c => c == '★') + (stars.Contains('☆') ? 0.5 : 0.0));
+        }
+
+        // key → (種類, 顯示名稱)
+        static (string Kind, string Name) SplitKey(string key)
+        {
+            if (key.StartsWith(AlbumKeyPrefix, StringComparison.Ordinal))
+            {
+                return ("album", key.Substring(AlbumKeyPrefix.Length));
+            }
+            if (key.StartsWith(MovieKeyPrefix, StringComparison.Ordinal))
+            {
+                return ("movie", key.Substring(MovieKeyPrefix.Length));
+            }
+            return ("anime", key);
+        }
 
         public bool IsAlbumShare(string folderFullPath)
         {
@@ -518,13 +568,11 @@ namespace WhatSearch.Services
                         }
                         stat.Count++;
                         sum += kv.Value;
-                        if (kv.Key.StartsWith(AlbumKeyPrefix, StringComparison.Ordinal))
+                        switch (SplitKey(kv.Key).Kind)
                         {
-                            stat.Album++;
-                        }
-                        else
-                        {
-                            stat.Anime++;
+                            case "album": stat.Album++; break;
+                            case "movie": stat.Movie++; break;
+                            default: stat.Anime++; break;
                         }
                         // 評分只收 2.5～5（以 0.5 為一級）→ 6 格；更低的舊資料（轉移來的舊共用評分）算進 2.5 那格
                         int idx = (int)Math.Round(kv.Value * 2) - 5;
@@ -552,12 +600,12 @@ namespace WhatSearch.Services
                     {
                         continue;
                     }
-                    bool isAlbum = kv.Key.StartsWith(AlbumKeyPrefix, StringComparison.Ordinal);
+                    var (kind, name) = SplitKey(kv.Key);
                     var raters = kv.Value.OrderBy(t => t.Key, StringComparer.CurrentCultureIgnoreCase).ToList();
                     titles.Add(new RatingTitleStat
                     {
-                        Name = isAlbum ? kv.Key.Substring(AlbumKeyPrefix.Length) : kv.Key,
-                        Kind = isAlbum ? "album" : "anime",
+                        Name = name,
+                        Kind = kind,
                         Count = raters.Count,
                         Avg = Math.Round(raters.Average(t => t.Value), 2),
                         Spread = raters.Max(t => t.Value) - raters.Min(t => t.Value),
@@ -683,13 +731,15 @@ namespace WhatSearch.Services
         {
             bool anime = config.Rating != null && config.Rating.Shares != null && config.Rating.Shares.Count > 0;
             bool album = config.Rating != null && config.Rating.Albums != null && config.Rating.Albums.Shares != null && config.Rating.Albums.Shares.Count > 0;
-            if ((anime || album) == false || config.Folders == null)
+            bool movie = config.Rating != null && config.Rating.Movies != null && config.Rating.Movies.Shares != null && config.Rating.Movies.Shares.Count > 0;
+            if ((anime || album || movie) == false || config.Folders == null)
             {
                 return;
             }
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (anime) { foreach (string n in config.Rating.Shares) { names.Add(n); } }
             if (album) { foreach (string n in config.Rating.Albums.Shares) { names.Add(n); } }
+            if (movie) { foreach (string n in config.Rating.Movies.Shares) { names.Add(n); } }
             foreach (FolderConfig f in config.Folders.Where(t => t != null && names.Contains(t.Title ?? string.Empty)))
             {
                 try
@@ -730,6 +780,10 @@ namespace WhatSearch.Services
                     MoveKey(AnimeKey(oldName), AnimeKey(newName));
                     // 關聯推薦與評分用同一套名稱 key，一起跟著走
                     Ioc.Get<IRelatedService>().Rename(oldName, newName);
+                }
+                if (IsMovieFolder(newPath))
+                {
+                    MoveKey(MovieKey(oldName), MovieKey(newName));
                 }
                 if (IsAlbumShare(newPath))
                 {
@@ -826,7 +880,7 @@ namespace WhatSearch.Services
                 result.Total = snapshot.Values.Sum(t => t.Count);
             }
 
-            HashSet<string> animeKeys = null, albumKeys = null;
+            HashSet<string> animeKeys = null, albumKeys = null, movieKeys = null;
             var rc = config.Rating;
             if (rc != null && rc.Shares != null && rc.Shares.Count > 0)
             {
@@ -838,10 +892,15 @@ namespace WhatSearch.Services
                 albumKeys = CollectKeys(rc.Albums.Shares, int.MaxValue, false, AlbumKey, "專輯", result);
                 result.AlbumChecked = albumKeys != null;
             }
+            if (rc != null && rc.Movies != null && rc.Movies.Shares != null && rc.Movies.Shares.Count > 0)
+            {
+                movieKeys = CollectKeys(rc.Movies.Shares, Math.Max(1, rc.Movies.Depth), true, MovieKey, "電影", result);
+                result.MovieChecked = movieKeys != null;
+            }
             foreach (var kv in snapshot.OrderBy(t => t.Key, StringComparer.CurrentCultureIgnoreCase))
             {
-                bool isAlbum = kv.Key.StartsWith(AlbumKeyPrefix, StringComparison.Ordinal);
-                var known = isAlbum ? albumKeys : animeKeys;
+                var (kind, name) = SplitKey(kv.Key);
+                var known = kind == "album" ? albumKeys : (kind == "movie" ? movieKeys : animeKeys);
                 if (known == null || known.Contains(kv.Key))
                 {
                     continue;
@@ -849,8 +908,8 @@ namespace WhatSearch.Services
                 result.Orphans.Add(new RatingOrphan
                 {
                     Key = kv.Key,
-                    Kind = isAlbum ? "album" : "anime",
-                    Name = isAlbum ? kv.Key.Substring(AlbumKeyPrefix.Length) : kv.Key,
+                    Kind = kind,
+                    Name = name,
                     Rating = kv.Value[0].Value,
                     Detail = string.Join("、", kv.Value.Select(o => o.Key + " " + (o.Value > 0 ? o.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " 星" : "未評分")))
                 });

@@ -22,7 +22,7 @@
                 },
                 computed: {
                     enabled: function () {
-                        return !!this.data && (this.data.animeShares.length > 0 || this.data.albumShares.length > 0);
+                        return !!this.data && (this.data.animeShares.length > 0 || this.data.movieShares.length > 0 || this.data.albumShares.length > 0);
                     },
                     orphans: function () {
                         return this.scan ? this.scan.orphans : [];
@@ -115,7 +115,7 @@
                         });
                     },
                     vm_kind: function (kind) {
-                        return kind === 'album' ? '專輯' : '動畫';
+                        return kind === 'album' ? '專輯' : (kind === 'movie' ? '電影' : '動畫');
                     },
                     vm_pct: function (n, total) {
                         return total > 0 ? Math.round(n * 100 / total) : 0;
@@ -130,7 +130,7 @@
                         return u.dist.map(function (n, i) { return ((i + 5) / 2) + ' 星 ' + n + ' 筆'; }).join('\n');
                     },
                     vm_kindText: function (kind) {
-                        return kind === 'album' ? '專輯' : '動畫';
+                        return kind === 'album' ? '專輯' : (kind === 'movie' ? '電影' : '動畫');
                     },
                     vm_purge: function () {
                         var self = this;
@@ -222,6 +222,7 @@
                                     <th>會員</th>
                                     <th style="min-width:160px;">筆數</th>
                                     <th>動畫</th>
+                                    <th>電影</th>
                                     <th>專輯</th>
                                     <th>平均</th>
                                     <th>星等分布（2.5 → 5）</th>
@@ -237,6 +238,7 @@
                                         <span style="color:#888; font-size:12px;">（{{ vm_pct(u.count, data.insights.users.reduce(function (s, x) { return s + x.count; }, 0)) }}%）</span>
                                     </td>
                                     <td>{{ u.anime }}</td>
+                                    <td>{{ u.movie }}</td>
                                     <td>{{ u.album }}</td>
                                     <td>{{ u.count ? u.avg.toFixed(2) : '-' }}</td>
                                     <td>
@@ -307,6 +309,7 @@
                 <div style="font-size:13px; color:#666; margin-bottom:10px; line-height:1.8;">
                     共 <b>{{ data.total }}</b> 筆評分<span v-if="data.users.some(function (u) { return u.count > 0; })">（{{ data.users.filter(function (u) { return u.count > 0; }).map(function (u) { return u.name + ' ' + u.count; }).join('、') }}<span v-if="data.legacy > 0">、舊共用 {{ data.legacy }}</span>）</span>
                     <span v-if="data.animeShares.length">；動畫分享根：{{ data.animeShares.join('、') }}</span>
+                    <span v-if="data.movieShares.length">；電影分享根：{{ data.movieShares.join('、') }}</span>
                     <span v-if="data.albumShares.length">；專輯分享根：{{ data.albumShares.join('、') }}</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
@@ -323,11 +326,11 @@
                         <i class="fa fa-triangle-exclamation"></i> {{ e }}
                     </div>
                     <div style="font-size:13px; color:#666; margin-bottom:6px;">
-                        <span v-if="scan.animeChecked || scan.albumChecked">
-                            已檢查{{ scan.animeChecked ? '動畫' : '' }}{{ scan.animeChecked && scan.albumChecked ? '、' : '' }}{{ scan.albumChecked ? '專輯' : '' }}；找不到資料夾的有 <b>{{ orphans.length }}</b> 筆
+                        <span v-if="scan.animeChecked || scan.movieChecked || scan.albumChecked">
+                            已檢查{{ [scan.animeChecked ? '動畫' : '', scan.movieChecked ? '電影' : '', scan.albumChecked ? '專輯' : ''].filter(function (x) { return x; }).join('、') }}；找不到資料夾的有 <b>{{ orphans.length }}</b> 筆
                         </span>
                     </div>
-                    <div v-if="(scan.animeChecked || scan.albumChecked) && orphans.length === 0" style="color:#198754; padding:10px 0;">
+                    <div v-if="(scan.animeChecked || scan.movieChecked || scan.albumChecked) && orphans.length === 0" style="color:#198754; padding:10px 0;">
                         <i class="fa fa-circle-check"></i> 沒有找不到資料夾的評分。
                     </div>
                     <div v-if="orphans.length > 0" class="table-responsive">

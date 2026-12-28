@@ -758,7 +758,7 @@
                 </div>
             </template>
         </div>
-        <div v-if="currentRating && currentRating.kind !== 'movie'" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;">
+        <div v-if="currentRating" style="padding:6px 5px 0; display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px;">
             <span style="font-size:14px; color:#555;">我的評分</span>
             <span class="rating-open" v-on:click.stop="vm_openCurrentRating()">
                 <span class="rating-stars">
@@ -773,7 +773,7 @@
                 <i class="fa fa-link"></i> 關聯推薦<span v-if="currentRating.related > 0"> ({{ currentRating.related }})</span>
             </button>
         </div>
-        <div v-if="currentRating && currentRating.kind === 'anime' && isLoggedIn === true" style="padding:4px 5px 0; font-size:13px;">
+        <div v-if="currentRating && (currentRating.kind === 'anime' || currentRating.kind === 'movie') && isLoggedIn === true" style="padding:4px 5px 0; font-size:13px;">
             <div v-if="noteEdit !== null" style="max-width:520px;">
                 <textarea class="form-control form-control-sm" rows="3" maxlength="200" placeholder="短評（只有自己看得到，最多 200 字，可換行）"
                     v-model="noteEdit" v-on:keydown.ctrl.enter.prevent="vm_saveNote()" v-on:keydown.esc.prevent="vm_cancelNote()" id="noteInput" style="resize:vertical;"></textarea>
@@ -1083,7 +1083,7 @@
             </div>
             <div style="flex-grow:2; width:70%">
                 <div style="display:flex; flex-direction:column">
-                    <div style="font-size: 18px; line-height:20px;overflow:auto; white-space:nowrap">{{ item.rateable ? item.title_plain : item.title }}<span v-if="item.news_kind" class="news-new">{{ vm_newsBadgeText(item) }}</span><span v-if="item.unplayable" class="unplay-tag"><i class="fa fa-ban"></i> 無法播放</span><i v-if="item.rateable && (item.related_count > 0 || isAdmin)" class="fa fa-link related-ico" :class="{'related-none': !(item.related_count > 0)}" :title="item.related_count > 0 ? ('關聯推薦（' + item.related_count + '）') : '設定關聯推薦'" v-on:click.stop="vm_openRelated(item.id, item.title_plain, item)"></i></div>
+                    <div style="font-size: 18px; line-height:20px;overflow:auto; white-space:nowrap">{{ item.rateable ? item.title_plain : item.title }}<span v-if="item.news_kind" class="news-new">{{ vm_newsBadgeText(item) }}</span><span v-if="item.unplayable" class="unplay-tag"><i class="fa fa-ban"></i> 無法播放</span><i v-if="item.rateable && !item.movie && (item.related_count > 0 || isAdmin)" class="fa fa-link related-ico" :class="{'related-none': !(item.related_count > 0)}" :title="item.related_count > 0 ? ('關聯推薦（' + item.related_count + '）') : '設定關聯推薦'" v-on:click.stop="vm_openRelated(item.id, item.title_plain, item)"></i></div>
                     <div v-if="item.artist || item.album" style="font-size: 11px;line-height:14px; color:#999; overflow:auto; white-space:nowrap">{{ formatArtistAlbum(item) }}</div>
                     <div v-if="item.path" style="font-size: 11px;line-height:14px; color:#999; overflow:auto; white-space:nowrap">{{ item.path }}</div>
                     <div v-if="item.type === 'music' && item.transcode_state && item.transcode_state !== 'ready'" class="tc-badge" :class="'tc-' + item.transcode_state"><i v-if="item.transcode_state === 'pending'" class="fa fa-spinner fa-spin"></i> {{ vm_transcodeText(item) }}</div>
@@ -3500,7 +3500,7 @@
                         return;
                     }
                     let last = this.breadcrumbs.length ? this.breadcrumbs[this.breadcrumbs.length - 1] : null;
-                    let lines = [(last && last.text ? last.text + ' ' : '') + '動畫評分清單（滿分 5 分，以 0.5 為單位；未評分表示還沒打分）'];
+                    let lines = [(last && last.text ? last.text + ' ' : '') + (rows.some(t => t.movie) ? '電影' : '動畫') + '評分清單（滿分 5 分，以 0.5 為單位；未評分表示還沒打分）'];
                     rows.forEach(t => lines.push(this.vm_ratingText(t.title_plain, t.rating)));
                     this.vm_copyText(lines.join('\n'), rows.length + ' 筆');
                 },
@@ -3583,7 +3583,7 @@
                         };
                         await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker));
                         let last = this.breadcrumbs.length ? this.breadcrumbs[this.breadcrumbs.length - 1] : null;
-                        let season = isYear ? yearInfo.year : ((last && last.text) ? last.text : '動畫');
+                        let season = isYear ? yearInfo.year : ((last && last.text) ? last.text : (rows.some(t => t.movie) ? '電影' : '動畫'));
                         let blob = await this.vm_drawTierBlob(rows, covers);
                         if (!blob) {
                             this.vm_toast('產生圖片失敗');
