@@ -1779,6 +1779,9 @@
                     noteOverflow: false,
                     sortMode: 'default',
                     sortFolderId: '',
+                    // 沒選過排序、清單裡有星等時自動用「評分 高→低」：sortSnapshot 是進資料夾當下的星等（剛打分不會讓那一列跳走）
+                    sortAuto: false,
+                    sortSnapshot: {},
                     ratingFilter: 'all',
                     copyMsg: '',
                     copyDialog: null,
@@ -3345,18 +3348,22 @@
                         // 目前這一頁可能在匯入完成前就載入了
                         let mode = (res.data.sorts || {})[this.sortFolderId];
                         if (mode) {
+                            this.sortAuto = false;
                             this.sortMode = mode;
                         }
                     }).catch(err => {
                         console.log('error response from api.importSortPrefs with ', err.response);
                     });
                 },
-                // serverSort：api/folder 回傳的帳號設定；空字串是沒選過，null（未登入）才看瀏覽器記的
+                // serverSort：api/folder 回傳的帳號設定；空字串是沒選過，null（未登入）才看瀏覽器記的。沒選過回傳 null
                 vm_loadSortPref: function (folderId, isRatingList, serverSort) {
                     // 已存的選擇不在清單內（例如 1.10.0 曾有的「大小」排序）就視為預設
                     let valid = ['default', 'name', 'time_desc', 'time_asc', 'rating_desc', 'rating_asc'];
                     if (typeof serverSort === 'string') {
-                        return valid.indexOf(serverSort) !== -1 && (isRatingList || serverSort.indexOf('rating_') !== 0) ? serverSort || 'default' : 'default';
+                        if (serverSort === '') {
+                            return null;
+                        }
+                        return valid.indexOf(serverSort) !== -1 && (isRatingList || serverSort.indexOf('rating_') !== 0) ? serverSort : 'default';
                     }
                     let mode = folderId ? this.vm_readSortPrefs()[folderId] : null;
                     if (mode && valid.indexOf(mode) !== -1 && (isRatingList || mode.indexOf('rating_') !== 0)) {
@@ -3370,13 +3377,32 @@
                             if (old === 'low') { return 'rating_asc'; }
                         } catch (e) { }
                     }
-                    return 'default';
+                    return mode ? 'default' : null;
+                },
+                // 清單上顯示的星等（動畫是 rating，音樂專輯是 album_rating）；沒有星星回傳 null
+                vm_starValue: function (t) {
+                    return t.rating > 0 ? t.rating : (t.album_rating > 0 ? t.album_rating : null);
+                },
+                vm_applyFolderSort: function (items, serverSort) {
+                    let chosen = this.vm_loadSortPref(this.sortFolderId, items.some(t => t.rateable || t.album_rating > 0), serverSort);
+                    let snapshot = {};
+                    if (!chosen && this.sortFolderId) {
+                        items.forEach(t => {
+                            let v = this.vm_starValue(t);
+                            if (v !== null) { snapshot[t.id] = v; }
+                        });
+                    }
+                    this.sortSnapshot = snapshot;
+                    this.sortAuto = Object.keys(snapshot).length > 0;
+                    this.sortMode = chosen || (this.sortAuto ? 'rating_desc' : 'default');
                 },
                 vm_saveSortPref: function () {
                     let id = this.sortFolderId;
                     if (!id) {
                         return;
                     }
+                    // 自己從選單選的：置頂不再排在評分前面，之後也不自動切換
+                    this.sortAuto = false;
                     if (this.isLoggedIn) {
                         api.setSortPref(id, this.sortMode).catch(err => {
                             console.log('error response from api.setSortPref with ', err.response);
@@ -3387,8 +3413,8 @@
                     delete prefs[id];
                     if (this.sortMode !== 'default') {
                         prefs[id] = this.sortMode;
-                    } else if (this.ratingList) {
-                        // 評分列表選回「預設」時要明確記住，否則會又被舊版的全域值蓋回去
+                    } else if (this.ratingSortable) {
+                        // 有星等的列表選回「預設」時要明確記住，否則下次又自動切成評分排序
                         prefs[id] = 'default';
                     }
                     let keys = Object.keys(prefs);
@@ -3415,7 +3441,7 @@
                         dir = mode === 'time_desc' ? -1 : 1;
                         tie = byName;
                     } else if (mode === 'rating_desc' || mode === 'rating_asc') {
-                        key = t => (t.rating > 0 ? t.rating : (t.album_rating > 0 ? t.album_rating : null));
+                        key = this.sortAuto ? (t => this.sortSnapshot[t.id] || null) : (t => this.vm_starValue(t));
                         dir = mode === 'rating_desc' ? -1 : 1;
                     } else {
                         return list;
@@ -4864,8 +4890,8 @@
                     });
                 },
                 vm_pinFirst: function (list) {
-                    // 只有排序是「預設」時才用置頂排序；選了其他排序就完全照那個排序，置頂不介入
-                    if (this.sortMode !== 'default' || list.length < 2 || list.some(t => t.path) || Object.keys(this.pinMap).length === 0) {
+                    // 只有排序是「預設」或自動切換的評分排序時，置頂的才排最前面；自己選了其他排序就完全照那個排序
+                    if ((this.sortMode !== 'default' && !this.sortAuto) || list.length < 2 || list.some(t => t.path) || Object.keys(this.pinMap).length === 0) {
                         return list;
                     }
                     let isPinned = t => t.type === 'folder' && !!this.pinMap[t.id];
@@ -4873,8 +4899,8 @@
                     return pinned.length === 0 ? list : pinned.concat(list.filter(t => !isPinned(t)));
                 },
                 vm_canPin: function (item) {
-                    // 排序為「預設」才能置頂（其他排序下置頂不生效，按鈕也不顯示）；搜尋結果也不顯示
-                    return this.isLoggedIn === true && item.type === 'folder' && !this.favView && !(this.searchIsVisible && this.searchPerformed) && !item.path && this.sortMode === 'default';
+                    // 置頂有生效時（預設、或自動切換的評分排序）才顯示按鈕；搜尋結果也不顯示
+                    return this.isLoggedIn === true && item.type === 'folder' && !this.favView && !(this.searchIsVisible && this.searchPerformed) && !item.path && (this.sortMode === 'default' || this.sortAuto);
                 },
                 // 樂觀更新：先改畫面，伺服器失敗（含超過上限）再還原
                 vm_togglePin: function (id) {
@@ -6280,7 +6306,7 @@
                     this.vm_markPlaying(res.items, res.discs);
                     // 排序記憶的 key：同一個資料夾從網址進入與從上層點進去的 id 不同（有無開頭的 /），所以用伺服器回傳的標準路徑；根目錄不記
                     this.sortFolderId = res.id ? (res.url || res.id) : '';
-                    this.sortMode = this.vm_loadSortPref(this.sortFolderId, items.some(t => t.rateable || t.album_rating > 0), res.sort);
+                    this.vm_applyFolderSort(items, res.sort);
                     this.allItems = items;
                     this.notFound = null;
                     this.loadError = '';
