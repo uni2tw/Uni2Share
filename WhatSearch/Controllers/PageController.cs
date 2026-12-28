@@ -63,6 +63,7 @@ namespace WhatSearch.Controllers
                 self = string.Equals(m.Name, me, StringComparison.Ordinal),
                 agent = m.IsAgent,
                 tokenAt = m.AgentTokenTime,
+                owner = m.OwnerName,
                 seen = act?.Seen,
                 device = act?.Device,
                 ip = act?.Ip,
@@ -358,7 +359,7 @@ namespace WhatSearch.Controllers
             IUserService srv = Ioc.Get<IUserService>();
             string token;
             string message;
-            if (srv.CreateAgent(model?.name, model?.displayName, out token, out message) == false)
+            if (srv.CreateAgent(model?.name, model?.displayName, model?.owner, out token, out message) == false)
             {
                 return new { Success = 0, Message = message };
             }
@@ -378,9 +379,24 @@ namespace WhatSearch.Controllers
                     access = mem.LastAccessTime,
                     agent = true,
                     tokenAt = mem.AgentTokenTime,
+                    owner = mem.OwnerName,
                     self = false
                 }
             };
+        }
+
+        /// <summary>管理者變更 AI 代理人搭配的會員；立刻生效</summary>
+        [HttpPost]
+        [Route("admin/agentOwner")]
+        [RoleAuthorize("Admin")]
+        public dynamic AgentOwner([FromBody] AgentOwnerModel model)
+        {
+            IUserService srv = Ioc.Get<IUserService>();
+            if (model == null || string.IsNullOrEmpty(model.name) || srv.SetAgentOwner(model.name, model.owner) == false)
+            {
+                return new { Success = 0, Message = "無法設定搭配的會員" };
+            }
+            return new { Success = 1, Message = string.Format("{0} 現在搭配 {1}", srv.GetMember(model.name).DisplayName, srv.GetMember(model.owner).DisplayName) };
         }
 
         /// <summary>管理者重新產生 AI 代理人的 token：舊的立刻失效，新的只回傳這一次</summary>
@@ -930,6 +946,8 @@ namespace WhatSearch.Controllers
 
         public class AddAgentModel
         {
+            /// <summary>搭配的會員帳號（必填）</summary>
+            public string owner { get; set; }
             public string name { get; set; }
             public string displayName { get; set; }
         }
@@ -937,6 +955,12 @@ namespace WhatSearch.Controllers
         public class RegenAgentTokenModel
         {
             public string name { get; set; }
+        }
+
+        public class AgentOwnerModel
+        {
+            public string name { get; set; }
+            public string owner { get; set; }
         }
 
         public class AddMemberModel
@@ -970,6 +994,8 @@ namespace WhatSearch.Controllers
             /// <summary>AI 代理人（沒有密碼，用 API token 連線）；tokenAt 是 token 最近一次產生的時間</summary>
             public bool agent { get; set; }
             public DateTime? tokenAt { get; set; }
+            /// <summary>代理人搭配的會員帳號</summary>
+            public string owner { get; set; }
             /// <summary>最後來訪、裝置、最後瀏覽的資料夾、最後播放的檔案（沒記錄過是 null）</summary>
             public DateTime? seen { get; set; }
             public string device { get; set; }

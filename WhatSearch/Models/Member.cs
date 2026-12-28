@@ -69,6 +69,9 @@ namespace WhatSearch.Models
         /// <summary>代理人 token 最近一次產生的時間</summary>
         [JsonPropertyName("tokenAt")]
         public DateTime? AgentTokenTime { get; set; }
+        /// <summary>代理人搭配的會員帳號：代理人看到的評分星等就是這位會員的（唯讀）。沒搭配是 null</summary>
+        [JsonPropertyName("owner")]
+        public string OwnerName { get; set; }
     }
 
     /// <summary>管理頁可以設定的身分：管理者（已啟用）、會員（已啟用）、待啟用（不能登入）</summary>

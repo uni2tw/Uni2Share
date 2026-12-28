@@ -26,6 +26,12 @@
                         }).sort(function (a, b) { return a.order - b.order; })
                     }
                 },
+                computed: {
+                    // 代理人可以搭配的對象：不是代理人的帳號
+                    owners: function () {
+                        return this.members.filter(function (m) { return !m.agent; });
+                    }
+                },
                 mounted: function () {
                     var self = this;
                     axios.get('/admin/security/data').then(function (res) {
@@ -45,6 +51,31 @@
                                 el.style.display = 'none';
                             }, 400);
                         }, 3000);
+                    },
+                    // 選了立刻生效，不用按儲存；取消或失敗就把選單還原
+                    vm_setOwner: function (member, evt) {
+                        var self = this;
+                        var owner = evt.target.value;
+                        var picked = self.owners.filter(function (o) { return o.name === owner; })[0];
+                        var revert = function () { evt.target.value = member.owner || ''; };
+                        if (!picked || !window.confirm('讓「' + member.display + '」改為搭配「' + picked.display + '」嗎？\n\n代理人之後看到的評分星等就是他的。')) {
+                            revert();
+                            return;
+                        }
+                        member.ownerSaving = true;
+                        axios.post('/admin/agentOwner', { 'name': member.name, 'owner': owner }).then(function (res) {
+                            if (res.data && res.data.success === 1) {
+                                member.owner = owner;
+                            } else {
+                                revert();
+                            }
+                            self.vm_showAlert((res.data && res.data.message) || '儲存失敗');
+                        }).catch(function () {
+                            revert();
+                            self.vm_showAlert('儲存失敗，請稍後再試');
+                        }).finally(function () {
+                            member.ownerSaving = false;
+                        });
                     },
                     vm_changed: function (member) {
                         return member.role !== member.savedRole;
@@ -194,7 +225,8 @@
                     },
                     // ----- 新增帳號（一般會員或 AI 代理人；代理人沒有密碼，建立後顯示的是 token，借 password 欄位放，好共用複製） -----
                     vm_openAdd: function () {
-                        this.adding = { kind: 'member', name: '', display: '', role: 'member', password: this.vm_randomPassword(), done: false, saving: false, error: '', copied: false, copyFailed: false };
+                        var me = this.members.filter(function (m) { return m.self; })[0];
+                        this.adding = { kind: 'member', owner: me ? me.name : '', name: '', display: '', role: 'member', password: this.vm_randomPassword(), done: false, saving: false, error: '', copied: false, copyFailed: false };
                         this.$nextTick(function () {
                             var el = document.querySelector('.add-name-input');
                             if (el) { el.focus(); }
@@ -227,10 +259,14 @@
                             a.error = '密碼不可空白';
                             return;
                         }
+                        if (isAgent && !a.owner) {
+                            a.error = '請選擇要搭配的會員';
+                            return;
+                        }
                         a.error = '';
                         a.saving = true;
                         var req = isAgent
-                            ? axios.post('/admin/addAgent', { 'name': a.name.trim(), 'displayName': a.display })
+                            ? axios.post('/admin/addAgent', { 'name': a.name.trim(), 'displayName': a.display, 'owner': a.owner })
                             : axios.post('/admin/addMember', { 'name': a.name, 'displayName': a.display, 'password': a.password, 'role': a.role });
                         req.then(function (res) {
                             var data = res.data || {};
@@ -293,6 +329,7 @@
                                     if (i >= 0) {
                                         self.members.splice(i, 1);
                                     }
+                                    self.members.forEach(function (m) { if (m.owner === member.name) { m.owner = null; } });
                                 }
                                 self.vm_showAlert(d.message || '刪除失敗');
                             });
@@ -465,6 +502,14 @@
                             <span v-if="member.self" class="badge bg-info text-dark" style="margin-left:4px;">你</span>
                             <div style="font-size:12px; color:#888;">帳號 {{ member.name }}</div>
                             <div v-if="member.agent && member.tokenAt" style="font-size:12px; color:#888;" :title="formatDate(member.tokenAt)">token 產生於 {{ formatAgo(member.tokenAt) }}</div>
+                            <div v-if="member.agent" style="font-size:12px; color:#666; margin-top:2px;" title="代理人看到的評分星等就是這位會員的（唯讀）">
+                                搭配
+                                <select class="form-select form-select-sm" style="display:inline-block; width:auto; font-size:12px;" :class="{'is-invalid': !member.owner}"
+                                    :value="member.owner || ''" :disabled="member.ownerSaving" v-on:change="vm_setOwner(member, $event)">
+                                    <option value="" disabled>未搭配</option>
+                                    <option v-for="o in owners" :key="o.name" :value="o.name">{{ o.display }}</option>
+                                </select>
+                            </div>
                         </td>
                         <td style="white-space:nowrap;">
                             <span v-if="member.agent && member.savedRole === 'member'" class="badge bg-primary"><i class="fa fa-robot"></i> AI 代理人</span>
@@ -515,7 +560,13 @@
                     <input id="add-name" type="text" class="form-control add-name-input" v-model="adding.name" autocomplete="off" spellcheck="false" />
                     <label style="font-size:13px; color:#666; margin-top:10px;" for="add-display">顯示名稱（選填，空白就用帳號；最多 20 字）</label>
                     <input id="add-display" type="text" class="form-control" v-model="adding.display" autocomplete="off" maxlength="40" />
-                    <div v-if="adding.kind === 'agent'" style="font-size:12px; color:#888; margin-top:10px;">AI 代理人沒有密碼、不能登入網頁，只能用 token 連線；權限等同會員（評分、最愛、短評等都能做），但不能使用後台管理、帳號設定與上傳。帶有效 token 的連線不受國家白名單限制。建立後 token 只會顯示一次。</div>
+                    <div v-if="adding.kind === 'agent'">
+                        <label style="font-size:13px; color:#666; margin-top:10px;" for="add-owner">搭配的會員（代理人看到的評分星等就是他的）</label>
+                        <select id="add-owner" class="form-select" v-model="adding.owner">
+                            <option v-for="o in owners" :key="o.name" :value="o.name">{{ o.display }}（{{ o.name }}）</option>
+                        </select>
+                    </div>
+                    <div v-if="adding.kind === 'agent'" style="font-size:12px; color:#888; margin-top:10px;">AI 代理人沒有密碼、不能登入網頁，只能用 token 連線；權限等同會員（最愛、短評等都能做，評分只能讀搭配會員的、不能寫），但不能使用後台管理、帳號設定與上傳。帶有效 token 的連線不受國家白名單限制。建立後 token 只會顯示一次。</div>
                     <label v-if="adding.kind === 'member'" style="font-size:13px; color:#666; margin-top:10px;" for="add-role">身分</label>
                     <select v-if="adding.kind === 'member'" id="add-role" class="form-select" v-model="adding.role">
                         <option value="member">會員（直接啟用）</option>

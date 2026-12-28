@@ -35,7 +35,9 @@ namespace WhatSearch.Services.Interfaces
         /// <summary>管理者解除鎖定並把失敗次數歸零；找不到會員回傳 false</summary>
         bool UnlockMember(string name);
         /// <summary>管理者建立 AI 代理人帳號（沒有密碼、身分是會員、直接啟用）並產生第一組 token；token 只回傳這一次。帳號只能用英數字、底線、連字號（最多 30 字）</summary>
-        bool CreateAgent(string name, string displayName, out string token, out string message);
+        bool CreateAgent(string name, string displayName, string owner, out string token, out string message);
+        /// <summary>設定代理人搭配的會員；不是代理人、或搭配對象不存在／是代理人，回傳 false</summary>
+        bool SetAgentOwner(string name, string owner);
         /// <summary>重新產生代理人的 token（舊的立刻失效）；token 只回傳這一次。對象不是代理人時回傳 false</summary>
         bool RegenerateAgentToken(string name, out string token, out string message);
         /// <summary>用 API token 找對應的「啟用中」代理人；token 不對、帳號停用、不是代理人都回傳 null</summary>
