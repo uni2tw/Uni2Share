@@ -20,7 +20,7 @@ namespace WhatSearch.Services
 
         /// <summary>
         /// 從使用者貼上的網址下載圖片（原始位元組，還沒轉檔）。只收 http／https 預設埠；
-        /// 不收 Google 的網域（不由伺服器去抓 Google 的資源）；不連內網位址；轉址最多 3 次且每一跳都重新檢查；最大 12 MB。
+        /// Google 的網域只收圖片主機（googleusercontent.com、ggpht.com），其他不收；不連內網位址；轉址最多 3 次且每一跳都重新檢查；最大 12 MB。
         /// 失敗會丟出 InvalidOperationException（訊息可直接顯示）
         /// </summary>
         Task<byte[]> DownloadAsync(string url);
@@ -118,6 +118,15 @@ namespace WhatSearch.Services
             return false;
         }
 
+        // Google 網域裡放行的圖片主機（本身與子網域）
+        static readonly string[] GoogleImageDomains = { "googleusercontent.com", "ggpht.com" };
+
+        public static bool IsGoogleImageHost(string host)
+        {
+            return GoogleImageDomains.Any(d => string.Equals(host, d, StringComparison.OrdinalIgnoreCase)
+                || (host != null && host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase)));
+        }
+
         public bool IsGoogleHost(string host)
         {
             if (string.IsNullOrEmpty(host))
@@ -143,9 +152,9 @@ namespace WhatSearch.Services
             {
                 throw new InvalidOperationException("不支援這種圖片網址");
             }
-            if (IsGoogleHost(uri.Host))
+            if (IsGoogleHost(uri.Host) && IsGoogleImageHost(uri.Host) == false)
             {
-                throw new InvalidOperationException("不能直接用 Google 的圖片網址。請在 Google 圖片點進去看到原網站，改用「複製圖片」貼上，或從原網站複製圖片網址");
+                throw new InvalidOperationException("不能直接用這個 Google 網址。請在 Google 圖片點進去看到原網站，改用「複製圖片」貼上，或從原網站複製圖片網址");
             }
             return uri;
         }

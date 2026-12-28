@@ -876,7 +876,7 @@ namespace WhatSearch.WebAPIs
         }
 
         /// <summary>
-        /// 管理者貼上圖片網址當封面：伺服器去該網址下載（不收 Google 網域、不連內網位址），轉成 JPEG 存成 cover.jpg。
+        /// 管理者貼上圖片網址當封面：伺服器去該網址下載（Google 網域只收圖片主機、不連內網位址），轉成 JPEG 存成 cover.jpg。
         /// </summary>
         [HttpPost]
         [Route("api/coverurl")]

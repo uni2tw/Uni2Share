@@ -1603,7 +1603,7 @@
                     data-placeholder="點這裡，長按選「貼上」：貼上圖片，或貼上圖片網址（電腦也可直接拖進來）"
                     v-on:paste="vm_coverPaste($event)" v-on:drop="vm_coverDrop($event)" v-on:dragover.prevent v-on:keydown="vm_coverKey($event)"></div>
                 <div style="font-size:12px; color:#888; margin-top:4px; line-height:1.5;">
-                    手機：在 Google 圖片長按圖片 →「拷貝」，回來貼上；也可以先存到相簿再按「選擇照片」。貼網址請貼<b>原網站</b>的圖片網址，不收 Google 的網址。支援 JPEG、PNG、WebP，會自動轉成 JPEG 並存成 cover.jpg。
+                    手機：在 Google 圖片長按圖片 →「拷貝」，回來貼上；也可以先存到相簿再按「選擇照片」。可貼原網站或 googleusercontent.com 的圖片網址，Google 搜尋頁的網址不行。支援 JPEG、PNG、WebP，會自動轉成 JPEG 並存成 cover.jpg。
                 </div>
             </div>
             <div v-if="coverEdit.warning" style="color:#b26a00; font-size:12px; margin-bottom:6px;"><i class="fa fa-triangle-exclamation"></i> {{ coverEdit.warning }}</div>
