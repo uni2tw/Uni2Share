@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Http;
 using System;
+using System.Linq;
 using System.Globalization;
 using System.Security.Claims;
 using WhatSearch.Core;
@@ -74,7 +75,25 @@ namespace WhatSearch.Services
             }
         }
 
-        public bool CreateAgent(string name, string displayName, out string token, out string message)
+        // 可以被代理人搭配的對象：存在、而且本身不是代理人
+        bool IsOwnerCandidate(string name)
+        {
+            Member m = string.IsNullOrEmpty(name) ? null : mp.GetMember(name);
+            return m != null && m.IsAgent == false;
+        }
+
+        public bool SetAgentOwner(string name, string owner)
+        {
+            Member mem = mp.GetMember(name);
+            if (mem == null || mem.IsAgent == false || IsOwnerCandidate(owner) == false || mp.Update(name, m => m.OwnerName = owner) == false)
+            {
+                return false;
+            }
+            logger.Info("AI 代理人 {0} 改為搭配 {1}", LogText(name), LogText(owner));
+            return true;
+        }
+
+        public bool CreateAgent(string name, string displayName, string owner, out string token, out string message)
         {
             token = null;
             message = string.Empty;
@@ -94,6 +113,11 @@ namespace WhatSearch.Services
             {
                 return false;
             }
+            if (IsOwnerCandidate(owner) == false)
+            {
+                message = "請選擇要搭配的會員";
+                return false;
+            }
             token = NewAgentToken();
             DateTime now = DateTime.Now;
             mp.SaveMember(new Member
@@ -103,6 +127,7 @@ namespace WhatSearch.Services
                 Status = MemberStatus.Active,
                 IsAdmin = false,
                 IsAgent = true,
+                OwnerName = owner,
                 CreateTime = now,
                 LastAccessTime = now,
                 // 沒有密碼、不發 cookie；給一個沒人知道的隨機值，避免空的權杖被當成「沒有 token 的人」比對到
@@ -351,6 +376,11 @@ namespace WhatSearch.Services
             bool ok = mp.Remove(name);
             if (ok)
             {
+                // 搭配到這個帳號的代理人解除搭配，之後同名帳號重建也不會自動接上
+                foreach (Member agent in mp.GetMembers().Where(m => m.IsAgent && m.OwnerName == name).ToList())
+                {
+                    mp.Update(agent.Name, m => m.OwnerName = null);
+                }
                 logger.Info("管理者刪除會員：{0}", name);
             }
             return ok;

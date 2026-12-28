@@ -54,7 +54,7 @@ namespace WhatSearch.WebAPIs
             List<FileInfoView> items = new List<FileInfoView>();
             List<IndexedFileDoc> docs = searchService.Query(q, config.MaxSearchResult);
             HashSet<string> importedDirs = new HashSet<string>();
-            string me = User.Identity.IsAuthenticated ? User.Identity.Name : null;        // 評分是每人一份
+            string me = RatingViewer();        // 評分是每人一份
             foreach (IndexedFileDoc doc in docs)
             {
                 if (importedDirs.Contains(doc.DirectoryName) == false)
@@ -166,7 +166,7 @@ namespace WhatSearch.WebAPIs
                 breadcrumbs.AddRange(mainService.GetBreadcrumbs(model.p));
                 discs = mainService.GetMultiDiscGroups(model.p);
                 string folderPath = fimgr.GetPath(model.p);
-                string me = User.Identity.IsAuthenticated ? User.Identity.Name : null;        // 評分是每人一份
+                string me = RatingViewer();        // 評分是每人一份
                 foreach (FileInfoView item in items)
                 {
                     if (item.Type == Helper.ConstStrings.Folder)
@@ -194,7 +194,7 @@ namespace WhatSearch.WebAPIs
                     ratingService.Apply(self, folderPath, me);
                     RatingInfo animeInfo = ratingService.Resolve(new DirectoryInfo(folderPath).Name);
                     UnplayableInfo mark = unplayableService.Get(animeInfo.Key);
-                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), note = ratingService.GetNote(animeInfo.Key, me), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
+                    currentRating = new { id = model.p, name = self.TitlePlain, rating = self.Rating, kind = "anime", related = relatedService.CountForName(animeInfo.Plain), note = ratingService.GetNote(animeInfo.Key, User.Identity.Name), unplayable = mark != null, unplayable_by = mark == null ? null : mark.By, unplayable_time = mark == null ? (long?)null : mark.Time, magnet = User.IsInRole("Admin") && Ioc.Get<IMagnetService>().Enabled };
                 }
                 else if (User.IsInRole("Admin") && ratingService.IsMovieFolder(folderPath))
                 {
@@ -1021,7 +1021,7 @@ namespace WhatSearch.WebAPIs
         /// <summary>關聯作品清單；rating 是目前使用者自己的評分（沒評分為 null）</summary>
         IEnumerable<object> RelatedItems(IEnumerable<RelatedWork> works)
         {
-            string me = User.Identity.IsAuthenticated ? User.Identity.Name : null;
+            string me = RatingViewer();
             return works.Select(w => (object)new { key = w.Key, title = w.Title, id = w.FolderId, where = w.Where, rating = ratingService.Resolve(w.Title, me).Rating }).ToList();
         }
 
@@ -1113,6 +1113,22 @@ namespace WhatSearch.WebAPIs
             public List<string> keys { get; set; }
         }
 
+        /// <summary>
+        /// 讀評分時要用誰的：一般會員是自己；AI 代理人是搭配的會員（沒搭配就當成沒有個人評分）；沒登入是 null
+        /// </summary>
+        string RatingViewer()
+        {
+            if (User.Identity.IsAuthenticated == false)
+            {
+                return null;
+            }
+            if (User.IsInRole(UserService.AgentRole) == false)
+            {
+                return User.Identity.Name;
+            }
+            return Ioc.Get<IUserService>().GetMember(User.Identity.Name)?.OwnerName;
+        }
+
         /// <summary>設定動畫的評分（2.5～5、0.5 為一級，0 = 未評分）；id 是資料夾 id，需登入，且該資料夾必須是可評分的</summary>
         [HttpPost]
         [Route("api/rating")]
@@ -1121,6 +1137,10 @@ namespace WhatSearch.WebAPIs
             if (User.Identity.IsAuthenticated == false)
             {
                 return Unauthorized();
+            }
+            if (User.IsInRole(UserService.AgentRole))
+            {
+                return StatusCode(403, "AI 代理人只能讀取評分");
             }
             // 0 = 未評分；其餘只收 2.5～5（2 星以下的作品直接刪掉，不評分），以 0.5 為一級
             if (model == null || string.IsNullOrEmpty(model.id) || model.rating < 0 || model.rating > 5 ||
