@@ -33,6 +33,7 @@ namespace WhatSearch.Core
             builder.RegisterType<PlayStatService>().As<IPlayStatService>().SingleInstance();
             builder.RegisterType<ActivityService>().As<IActivityService>().SingleInstance();
             builder.RegisterType<PinService>().As<IPinService>().SingleInstance();
+            builder.RegisterType<SortPrefService>().As<ISortPrefService>().SingleInstance();
             builder.RegisterType<LoudnessService>().As<ILoudnessService>().SingleInstance();
             builder.RegisterType<TranscodeService>().As<ITranscodeService>().SingleInstance();
             builder.RegisterType<PlaybackMonitorService>().As<IPlaybackMonitorService>().SingleInstance();

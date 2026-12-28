@@ -484,6 +484,7 @@ namespace WhatSearch.Controllers
             int ratings = Ioc.Get<IRatingService>().RemoveUsers(new List<string> { mem.Name }, out removedUsers, out backup);
             int favs = Ioc.Get<IFavoriteService>().RemoveMember(mem.Name);
             int pins = Ioc.Get<IPinService>().RemoveMember(mem.Name);
+            Ioc.Get<ISortPrefService>().RemoveMember(mem.Name);
             Ioc.Get<INewsService>().RemoveMember(mem.Name);
             Ioc.Get<IActivityService>().RemoveMember(mem.Name);
             return new
