@@ -3892,6 +3892,12 @@
                     dlg.items.forEach(w => { dlg.sel[w.key] = true; });
                     dlg.error = '';
                     dlg.mode = 'edit';
+                    // 預先用名稱的第一段（半形、全形空白分隔）搜尋，例如「高分少女 第1季」搜「高分少女」
+                    let first = dlg.name.trim().split(/\s+/)[0];
+                    if (!dlg.query && first) {
+                        dlg.query = first;
+                        this.vm_relatedSearch();
+                    }
                 },
                 vm_relatedSearch: function () {
                     let dlg = this.relatedDlg;

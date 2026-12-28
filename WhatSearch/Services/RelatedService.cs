@@ -23,6 +23,11 @@ namespace WhatSearch.Services
         /// keys 裡還沒在同組的作品會連同它原本的整組一起併進來（同組的作品互相關聯）。回傳設定後同組的其他作品
         /// </summary>
         List<RelatedWork> Apply(string folderName, IEnumerable<string> keys);
+        /// <summary>
+        /// 資料夾改名：關聯裡的舊名稱換成新名稱（新名稱已在另一組就兩組併成一組）。
+        /// 別的位置還有同舊名的資料夾時不搬，舊關聯仍屬於它
+        /// </summary>
+        void Rename(string oldFolderName, string newFolderName);
     }
 
     /// <summary>一個關聯作品：key 與評分相同（去掉結尾星等的資料夾名稱），其餘是它目前所在的資料夾</summary>
@@ -270,6 +275,41 @@ namespace WhatSearch.Services
                     .OrderBy(w => w, WorkOrder)
                     .Take(Math.Max(1, max))
                     .ToList();
+            }
+        }
+
+        public void Rename(string oldFolderName, string newFolderName)
+        {
+            string oldKey = KeyOf(oldFolderName);
+            string newKey = KeyOf(newFolderName);
+            if (oldKey == newKey || newKey.Length == 0)
+            {
+                return;
+            }
+            lock (gate)
+            {
+                HashSet<string> mine = GroupOf(oldKey);
+                if (mine == null)
+                {
+                    return;
+                }
+                index = null;       // 改名後的目錄要重新走訪
+                if (GetIndex().ContainsKey(oldKey))
+                {
+                    return;
+                }
+                var all = Load();
+                HashSet<string> other = all.FirstOrDefault(g => g != mine && g.Contains(newKey));
+                if (other != null)
+                {
+                    mine.UnionWith(other);
+                    all.Remove(other);
+                }
+                mine.Remove(oldKey);
+                mine.Add(newKey);
+                all.RemoveAll(g => g.Count < 2);
+                Save();
+                logger.Info("關聯推薦：資料夾改名，關聯從「{0}」跟到「{1}」", oldKey, newKey);
             }
         }
 
