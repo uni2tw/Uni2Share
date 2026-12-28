@@ -15,16 +15,17 @@ namespace WhatSearch.Services
 {
     public interface ILoudnessService
     {
-        /// <summary>把響度與調整量填進檢視（不存在的結果會排進背景分析）；回傳這首是否還在等分析</summary>
+        /// <summary>把響度、調整量與標籤提醒填進檢視（不存在的結果會排進背景分析）；回傳這首是否還在等分析</summary>
         bool Apply(FileInfoView view, string fullPath);
         /// <summary>只排進背景分析（例如剛收藏時）</summary>
         void Enqueue(string fullPath);
         double TargetLufs { get; }
         /// <summary>
         /// 專輯音量平衡：以這批歌的響度中位數為基準，只回傳差距達門檻的歌要調整的 dB。
-        /// 還有歌沒分析完時不回傳任何調整量（中位數還不準），pending 為尚未完成的首數
+        /// 還有歌沒分析完時不回傳任何調整量（中位數還不準），pending 為尚未完成的首數；
+        /// notes 是 ReplayGain 標籤需要留意的歌（<see cref="LoudnessService.NoteRg1"/>、<see cref="LoudnessService.NoteMismatch"/>）
         /// </summary>
-        Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending);
+        Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending, out Dictionary<string, string> notes);
     }
 
     public class LoudnessEntry
@@ -36,12 +37,18 @@ namespace WhatSearch.Services
         /// <summary>解碼或量測失敗（檔案毀損等）；檔案不變就不再重試</summary>
         [JsonPropertyName("failed")]
         public bool Failed { get; set; }
+        /// <summary>已經讀過 ReplayGain 標籤（1.61.66 之前存的紀錄沒有，要補讀）</summary>
+        [JsonPropertyName("tagChecked")]
+        public bool TagChecked { get; set; }
+        [JsonPropertyName("tag")]
+        public ReplayGainTag Tag { get; set; }
     }
 
     /// <summary>
-    /// 「我的最愛」單曲的音量平衡：以純 C#（NLayer 解碼 MP3 + BS.1770 響度量測）在背景分析，
-    /// 結果依「路徑＋大小＋修改時間」存在 data/loudness.json。目前只支援 MP3；其他格式回報 unsupported，播放時維持原音量。
-    /// 分析被收藏的單曲，以及開了「專輯音量平衡」時瀏覽到的專輯；單一背景執行緒、低優先權依序處理。
+    /// 音量平衡：響度優先取自檔案的 ReplayGain 標籤（MP3、FLAC），沒有標籤的 MP3 以純 C#（NLayer 解碼 + BS.1770 響度量測）在背景分析。
+    /// 標籤是 1.0 版、或沒寫版本且和實測差超過 2 LU 的 MP3，改用實測值並回報提醒。沒有標籤的 FLAC 與其他格式維持原音量。
+    /// 結果依「路徑＋大小＋修改時間」存在 data/loudness.json，不改音樂檔。
+    /// 處理被收藏的單曲，以及開了音量平衡時瀏覽到的專輯；單一背景執行緒、低優先權依序處理。
     /// </summary>
     public class LoudnessService : ILoudnessService
     {
@@ -49,6 +56,12 @@ namespace WhatSearch.Services
         public const string StatePending = "pending";
         public const string StateFailed = "failed";
         public const string StateUnsupported = "unsupported";
+        /// <summary>FLAC 沒有 ReplayGain 標籤（不解碼分析）</summary>
+        public const string StateNoTag = "notag";
+
+        public const string NoteRg1 = "rg1";
+        public const string NoteMismatch = "mismatch";
+        const double MismatchLu = 2.0;
 
         static ILogger logger = LogManager.GetCurrentClassLogger();
         readonly SystemConfig config = Ioc.GetConfig();
@@ -100,15 +113,54 @@ namespace WhatSearch.Services
             return fi.FullName + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
         }
 
-        static bool IsSupported(FileInfo fi)
+        static bool IsMp3(FileInfo fi)
         {
             return string.Equals(fi.Extension, ".mp3", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsSupported(FileInfo fi)
+        {
+            return IsMp3(fi) || string.Equals(fi.Extension, ".flac", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 呼叫端已持有 gate。舊版紀錄沒讀過標籤的視為還沒有
+        bool TryGet(string key, out LoudnessEntry entry)
+        {
+            return entries.TryGetValue(key, out entry) && entry.TagChecked;
+        }
+
+        /// <summary>決定實際用哪個響度：回傳 null 代表沒有可用的值；note 是要提醒使用者的標籤問題</summary>
+        static LoudnessEntry Effective(LoudnessEntry entry, out string note)
+        {
+            note = null;
+            bool measured = entry.Failed == false && entry.Lufs.HasValue;
+            ReplayGainTag tag = entry.Tag;
+            if (tag == null)
+            {
+                return measured ? entry : null;
+            }
+            if (tag.Version == ReplayGainTag.Version1)
+            {
+                note = NoteRg1;
+            }
+            else if (tag.Version == null && measured && Math.Abs(tag.Lufs - entry.Lufs.Value) > MismatchLu)
+            {
+                note = NoteMismatch;
+            }
+            if (note != null && measured)
+            {
+                return entry;
+            }
+            // 標籤沒寫峰值又沒有實測：當成已經到頂，只調小不調大，避免爆音
+            double peak = tag.Peak ?? (measured ? entry.Peak : 1.0);
+            return new LoudnessEntry { Lufs = tag.Lufs, Peak = peak };
         }
 
         public bool Apply(FileInfoView view, string fullPath)
         {
             view.Loudness = null;
             view.GainDb = null;
+            view.LoudnessNote = null;
             FileInfo fi = string.IsNullOrEmpty(fullPath) ? null : new FileInfo(fullPath);
             if (fi == null || fi.Exists == false)
             {
@@ -124,7 +176,7 @@ namespace WhatSearch.Services
             LoudnessEntry entry;
             lock (gate)
             {
-                entries.TryGetValue(key, out entry);
+                TryGet(key, out entry);
             }
             if (entry == null)
             {
@@ -132,20 +184,23 @@ namespace WhatSearch.Services
                 view.LoudnessState = StatePending;
                 return true;
             }
-            if (entry.Failed || entry.Lufs.HasValue == false)
+            LoudnessEntry effective = Effective(entry, out string note);
+            view.LoudnessNote = note;
+            if (effective == null)
             {
-                view.LoudnessState = StateFailed;
+                view.LoudnessState = IsMp3(fi) || entry.Failed ? StateFailed : StateNoTag;
                 return false;
             }
-            view.Loudness = Math.Round(entry.Lufs.Value, 1);
-            view.GainDb = Math.Round(ComputeGainDb(entry, config.Loudness.Target), 1);
+            view.Loudness = Math.Round(effective.Lufs.Value, 1);
+            view.GainDb = Math.Round(ComputeGainDb(effective, config.Loudness.Target), 1);
             view.LoudnessState = StateReady;
             return false;
         }
 
-        public Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending)
+        public Dictionary<string, double> GetAlbumGains(IReadOnlyDictionary<string, string> idPaths, out int pending, out Dictionary<string, string> notes)
         {
             pending = 0;
+            notes = new Dictionary<string, string>();
             var ready = new Dictionary<string, LoudnessEntry>();
             foreach (var pair in idPaths)
             {
@@ -157,16 +212,24 @@ namespace WhatSearch.Services
                 LoudnessEntry entry;
                 lock (gate)
                 {
-                    entries.TryGetValue(KeyOf(fi), out entry);
+                    TryGet(KeyOf(fi), out entry);
                 }
                 if (entry == null)
                 {
                     Enqueue(pair.Value);
                     pending++;
                 }
-                else if (entry.Failed == false && entry.Lufs.HasValue)
+                else
                 {
-                    ready[pair.Key] = entry;
+                    LoudnessEntry effective = Effective(entry, out string note);
+                    if (note != null)
+                    {
+                        notes[pair.Key] = note;
+                    }
+                    if (effective != null)
+                    {
+                        ready[pair.Key] = effective;
+                    }
                 }
             }
             var gains = new Dictionary<string, double>();
@@ -220,7 +283,7 @@ namespace WhatSearch.Services
                 string key = KeyOf(fi);
                 lock (gate)
                 {
-                    if (entries.ContainsKey(key) || queued.Contains(key))
+                    if (TryGet(key, out _) || queued.Contains(key))
                     {
                         return;
                     }
@@ -255,20 +318,49 @@ namespace WhatSearch.Services
                 }
                 FileInfo fi = new FileInfo(path);
                 string key = fi.Exists ? KeyOf(fi) : null;
-                LoudnessEntry entry = new LoudnessEntry { Failed = true };
+                LoudnessEntry entry = new LoudnessEntry { Failed = true, TagChecked = true };
                 if (key != null)
                 {
+                    LoudnessEntry old;
+                    lock (gate)
+                    {
+                        entries.TryGetValue(key, out old);
+                    }
+                    ReplayGainTag tag = null;
                     try
                     {
-                        var watch = System.Diagnostics.Stopwatch.StartNew();
-                        LoudnessResult r = AnalyzeMp3(path);
-                        entry = new LoudnessEntry { Lufs = r.IntegratedLufs, Peak = r.SamplePeak, Failed = r.IntegratedLufs.HasValue == false };
-                        logger.Info("響度分析 {0}：{1} LUFS，峰值 {2:F3}，耗時 {3}ms", path,
-                            r.IntegratedLufs.HasValue ? r.IntegratedLufs.Value.ToString("F2") : "無法量測", r.SamplePeak, watch.ElapsedMilliseconds);
+                        tag = ReplayGainTag.Read(path);
                     }
                     catch (Exception ex)
                     {
-                        logger.Warn(ex, "響度分析失敗 {0}", path);
+                        logger.Warn("讀取 ReplayGain 標籤失敗 {0}：{1}", path, ex.Message);
+                    }
+                    // 標籤寫明是 2.0 就直接用，不必解碼；FLAC 不解碼
+                    bool needAnalyze = IsMp3(fi) && (tag == null || tag.Version != ReplayGainTag.Version2);
+                    if (needAnalyze == false)
+                    {
+                        entry = new LoudnessEntry { TagChecked = true, Tag = tag };
+                    }
+                    else if (old != null)
+                    {
+                        // 之前分析過，只補上標籤
+                        entry = new LoudnessEntry { Lufs = old.Lufs, Peak = old.Peak, Failed = old.Failed, TagChecked = true, Tag = tag };
+                    }
+                    else
+                    {
+                        try
+                        {
+                            var watch = System.Diagnostics.Stopwatch.StartNew();
+                            LoudnessResult r = AnalyzeMp3(path);
+                            entry = new LoudnessEntry { Lufs = r.IntegratedLufs, Peak = r.SamplePeak, Failed = r.IntegratedLufs.HasValue == false, TagChecked = true, Tag = tag };
+                            logger.Info("響度分析 {0}：{1} LUFS，峰值 {2:F3}，耗時 {3}ms", path,
+                                r.IntegratedLufs.HasValue ? r.IntegratedLufs.Value.ToString("F2") : "無法量測", r.SamplePeak, watch.ElapsedMilliseconds);
+                        }
+                        catch (Exception ex)
+                        {
+                            entry = new LoudnessEntry { Failed = true, TagChecked = true, Tag = tag };
+                            logger.Warn(ex, "響度分析失敗 {0}", path);
+                        }
                     }
                 }
                 lock (gate)
