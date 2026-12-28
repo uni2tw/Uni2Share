@@ -71,7 +71,8 @@ namespace WhatSearch.Controllers
                 folder = act?.Folder,
                 folderOn = act?.FolderTime,
                 played = act?.Played,
-                playedOn = act?.PlayedTime
+                playedOn = act?.PlayedTime,
+                calls = act?.CallsToday() ?? 0
             }; }).ToList();
             return View(model);
         }
@@ -1008,6 +1009,8 @@ namespace WhatSearch.Controllers
             public DateTime? folderOn { get; set; }
             public string played { get; set; }
             public DateTime? playedOn { get; set; }
+            /// <summary>AI 代理人今天的 API 呼叫次數；一般會員是 0</summary>
+            public int calls { get; set; }
         }
     }
     public class RatingsTransferModel

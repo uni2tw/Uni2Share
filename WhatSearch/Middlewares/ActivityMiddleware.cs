@@ -48,7 +48,13 @@ namespace WhatSearch.Middlewares
             bool isBrowse = HttpMethods.IsPost(req.Method) &&
                 (path.Equals("/api/folder", StringComparison.OrdinalIgnoreCase) || path.Equals("/api/search", StringComparison.OrdinalIgnoreCase));
             bool isPlayReport = HttpMethods.IsPost(req.Method) && path.Equals("/api/plays", StringComparison.OrdinalIgnoreCase);
-            if (isMedia == false && isPageOpen == false && isBrowse == false && isPlayReport == false)
+            // AI 代理人：每個 API 與取檔請求都算一次，也算有來訪（它沒有背景輪詢，只呼叫 api/info 也是有來）
+            bool isAgentCall = context.User.IsInRole(UserService.AgentRole) && (path.StartsWithSegments("/api") || path.StartsWithSegments("/get"));
+            if (isAgentCall)
+            {
+                activity.CountCall(member);
+            }
+            if (isAgentCall == false && isMedia == false && isPageOpen == false && isBrowse == false && isPlayReport == false)
             {
                 return;
             }
