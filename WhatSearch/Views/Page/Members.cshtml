@@ -490,7 +490,7 @@
                         <th>會員</th>
                         <th>身分</th>
                         <th>註冊</th>
-                        <th title="上次輸入密碼登入的時間；登入後 30 天內不用再輸入密碼，所以不代表最近有沒有來">上次登入</th>
+                        <th title="上次輸入密碼登入的時間；登入後 30 天內不用再輸入密碼，所以不代表最近有沒有來。AI 代理人不登入，這欄顯示 token 產生的時間">上次登入</th>
                         <th style="min-width:190px;" title="最近一次來訪（開頁面、瀏覽資料夾、搜尋或播放）、最後瀏覽的資料夾與最後播放的檔案；每位會員只記最後一筆，不留歷程">最近動態</th>
                         <th></th>
                     </tr>
@@ -498,36 +498,35 @@
                 <tbody>
                     <tr v-for="member in members" :key="member.name" :class="{'table-warning': vm_changed(member)}">
                         <td class="memberName" :data-name="member.name" style="min-width:130px;">
-                            <span>{{ member.display }}</span>
+                            <span style="font-weight:600;">{{ member.display }}</span>
                             <span v-if="member.self" class="badge bg-info text-dark" style="margin-left:4px;">你</span>
                             <div style="font-size:12px; color:#888;">帳號 {{ member.name }}</div>
-                            <div v-if="member.agent && member.tokenAt" style="font-size:12px; color:#888;" :title="formatDate(member.tokenAt)">token 產生於 {{ formatAgo(member.tokenAt) }}</div>
-                            <div v-if="member.agent" style="font-size:12px; color:#666; margin-top:2px;" title="代理人看到的評分星等就是這位會員的（唯讀）">
-                                搭配
-                                <select class="form-select form-select-sm" style="display:inline-block; width:auto; font-size:12px;" :class="{'is-invalid': !member.owner}"
+                        </td>
+                        <td style="white-space:nowrap;">
+                            <!-- 左欄固定寬度放標籤，下拉才會每列對齊；代理人的第二行是搭配的會員 -->
+                            <div style="display:grid; grid-template-columns:88px 120px; gap:4px 6px; align-items:center;">
+                                <span>
+                                    <span v-if="member.agent" class="badge" :class="member.savedRole === 'member' ? 'bg-primary' : 'bg-secondary'" :title="member.savedRole === 'member' ? '' : '已停用'"><i class="fa fa-robot"></i> AI 代理人</span>
+                                    <span v-else-if="member.savedRole === 'pending'" class="badge bg-secondary">待啟用</span>
+                                    <span v-if="member.locked" class="badge bg-danger" title="密碼連續錯誤太多次，不能登入"><i class="fa fa-lock"></i> 已鎖定</span>
+                                    <span v-else-if="member.fails > 0" style="font-size:12px; color:#b26a00;" title="連續輸入錯誤密碼的次數，輸入正確的密碼後歸零">密碼錯 {{ member.fails }} 次</span>
+                                </span>
+                                <select class="form-select form-select-sm" v-model="member.role" :disabled="member.self || member.saving" :title="member.self ? '不能修改自己的身分' : '變更身分'">
+                                    <option v-if="!member.agent" value="admin">管理者</option>
+                                    <option value="member">{{ member.agent ? '啟用' : '會員' }}</option>
+                                    <option value="pending">{{ member.agent ? '停用' : '待啟用' }}</option>
+                                </select>
+                                <span v-if="member.agent" style="font-size:12px; color:#666; text-align:right;" title="代理人看到的評分星等就是這位會員的（唯讀）">搭配</span>
+                                <select v-if="member.agent" class="form-select form-select-sm" :class="{'is-invalid': !member.owner}" title="代理人看到的評分星等就是這位會員的（唯讀）"
                                     :value="member.owner || ''" :disabled="member.ownerSaving" v-on:change="vm_setOwner(member, $event)">
                                     <option value="" disabled>未搭配</option>
                                     <option v-for="o in owners" :key="o.name" :value="o.name">{{ o.display }}</option>
                                 </select>
                             </div>
                         </td>
-                        <td style="white-space:nowrap;">
-                            <span v-if="member.agent && member.savedRole === 'member'" class="badge bg-primary"><i class="fa fa-robot"></i> AI 代理人</span>
-                            <span v-else-if="member.agent" class="badge bg-secondary"><i class="fa fa-robot"></i> AI 代理人（已停用）</span>
-                            <span v-else-if="member.savedRole === 'admin'" class="badge bg-warning text-dark"><i class="fa-solid fa-crown"></i> 管理者</span>
-                            <span v-else-if="member.savedRole === 'member'" class="badge bg-success">會員</span>
-                            <span v-else class="badge bg-secondary">待啟用</span>
-                            <span v-if="member.locked" class="badge bg-danger" style="margin-left:4px;" title="密碼連續錯誤太多次，不能登入"><i class="fa fa-lock"></i> 已鎖定</span>
-                            <span v-else-if="member.fails > 0" style="font-size:12px; color:#b26a00; margin-left:4px;" title="連續輸入錯誤密碼的次數，輸入正確的密碼後歸零">密碼錯 {{ member.fails }} 次</span>
-                            <select class="form-select form-select-sm" style="display:inline-block; width:auto; margin-left:6px;"
-                                v-model="member.role" :disabled="member.self || member.saving" :title="member.self ? '不能修改自己的身分' : '變更身分'">
-                                <option v-if="!member.agent" value="admin">管理者</option>
-                                <option value="member">{{ member.agent ? '啟用' : '會員' }}</option>
-                                <option value="pending">{{ member.agent ? '停用' : '待啟用' }}</option>
-                            </select>
-                        </td>
                         <td style="font-size:13px; color:#666; white-space:nowrap;">{{ formatCreate(member.create) }}</td>
-                        <td style="font-size:13px; color:#666; white-space:nowrap;" :title="formatDate(member.access)">{{ formatLast(member) }}</td>
+                        <td v-if="member.agent" style="font-size:13px; color:#666; white-space:nowrap;" :title="member.tokenAt ? 'token 產生於 ' + formatDate(member.tokenAt) : ''">{{ member.tokenAt ? 'token ' + formatAgo(member.tokenAt) : '—' }}</td>
+                        <td v-else style="font-size:13px; color:#666; white-space:nowrap;" :title="formatDate(member.access)">{{ formatLast(member) }}</td>
                         <td style="font-size:12px; color:#666; min-width:190px; max-width:210px;">
                             <div v-if="member.seen" style="font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" :title="formatDate(member.seen)"><i class="fa fa-clock" style="color:#999;"></i> {{ formatAgo(member.seen) }}<span v-if="member.device" style="color:#999;"> · {{ member.device }}</span></div>
                             <div v-if="member.ip" style="font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" :title="member.country ? vm_country(member.country) + '（' + member.country + '）' : '查不到國家'"><img v-if="member.country" :src="vm_flag(member.country)" :alt="member.country" width="20" height="15" style="vertical-align:-2px; margin-right:4px; border:1px solid #ddd;" v-on:error="$event.target.style.display = 'none'"><i v-else class="fa fa-globe" style="color:#999;"></i> {{ member.ip }}</div>
