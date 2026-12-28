@@ -22,9 +22,9 @@ namespace WhatSearch.Services
         List<ConvertFolder> ListFolders();
         /// <summary>把一個 MKV 排進轉檔佇列；不合格（不是 MKV、不在標註的動畫資料夾、已在佇列）回傳 null 並說明原因</summary>
         ConvertJob Enqueue(string fullPath, string by, out string error);
-        /// <summary>這個動畫資料夾裡不符合最保守播放標準（影片 H.264 8-bit、音訊 AAC 或 MP3）的 MKV，以及各自要怎麼轉（Plan）</summary>
+        /// <summary>這個動畫或電影資料夾裡不符合最保守播放標準（影片 H.264 8-bit、音訊 AAC 或 MP3）的 MKV，以及各自要怎麼轉（Plan）</summary>
         List<ConvertFile> GetFixFiles(string folderPath);
-        /// <summary>這個動畫資料夾裡需要修正的 MKV 各有哪些音軌（語言、名稱、編碼），以及可以選的預設語言；NeedsChoice 表示有檔案同時有不同語言的音軌，值得讓管理者選</summary>
+        /// <summary>這個動畫或電影資料夾裡需要修正的 MKV 各有哪些音軌（語言、名稱、編碼），以及可以選的預設語言；NeedsChoice 表示有檔案同時有不同語言的音軌，值得讓管理者選</summary>
         FolderAudioInfo GetFolderAudio(string folderPath);
         /// <summary>同 Enqueue，但指定預設播放的音軌語言（choice 為 null 就維持原本的音軌順序）</summary>
         ConvertJob Enqueue(string fullPath, string by, AudioChoice choice, out string error);
@@ -459,9 +459,9 @@ namespace WhatSearch.Services
                 return null;
             }
             string folderPath = fi.DirectoryName;
-            if (ratingService.IsRateable(folderPath) == false)
+            if (CanFix(folderPath) == false)
             {
-                error = "只能轉換動畫資料夾裡的 MKV";
+                error = "只能轉換動畫或電影資料夾裡的 MKV";
                 return null;
             }
             if (NeedsConversion(Inspect(fi)) == false)
@@ -602,10 +602,16 @@ namespace WhatSearch.Services
             return result;
         }
 
+        // 可以轉檔的資料夾：動畫（可評分）與電影
+        bool CanFix(string folderPath)
+        {
+            return ratingService.IsRateable(folderPath) || ratingService.IsMovieFolder(folderPath);
+        }
+
         public List<ConvertFile> GetFixFiles(string folderPath)
         {
             List<ConvertFile> result = new List<ConvertFile>();
-            if (string.IsNullOrEmpty(folderPath) || Directory.Exists(folderPath) == false || ratingService.IsRateable(folderPath) == false)
+            if (string.IsNullOrEmpty(folderPath) || Directory.Exists(folderPath) == false || CanFix(folderPath) == false)
             {
                 return result;
             }
@@ -1247,7 +1253,10 @@ namespace WhatSearch.Services
                 long newBytes = new FileInfo(src.FullName).Length;
                 job.Message = string.Format("{0} → {1}（{2}），原檔備份為 {3}\\{4}", Helper.GetReadableByteSize(oldBytes), Helper.GetReadableByteSize(newBytes), plan, HiddenFolder.BackupName, Path.GetFileName(bak));
                 logger.Info("MKV 轉檔完成 {0}：{1}，耗時 {2:F1} 分鐘", src.FullName, job.Message, watch.Elapsed.TotalMinutes);
-                ClearMarkIfAllCompatible(src.Directory, job.FolderKey);
+                if (ratingService.IsRateable(src.DirectoryName))
+                {
+                    ClearMarkIfAllCompatible(src.Directory, job.FolderKey);
+                }
                 return null;
             }
             finally

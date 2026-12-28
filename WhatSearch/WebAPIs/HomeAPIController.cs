@@ -613,7 +613,7 @@ namespace WhatSearch.WebAPIs
                 info = MkvCodecInspector.Inspect(mkv.FullName);
                 Ioc.GetCache().Set(cacheKey, info, TimeSpan.FromHours(6));
             }
-            List<ConvertFile> fixFiles = (User.IsInRole("Admin") && ratingService.IsRateable(folderPath))
+            List<ConvertFile> fixFiles = (User.IsInRole("Admin") && CanFixVideo(folderPath))
                 ? videoConvertService.GetFixFiles(folderPath) : new List<ConvertFile>();
             return new
             {
@@ -943,9 +943,9 @@ namespace WhatSearch.WebAPIs
             {
                 return NotFound("找不到這個資料夾");
             }
-            if (ratingService.IsRateable(folderPath) == false)
+            if (CanFixVideo(folderPath) == false)
             {
-                return BadRequest("只能修正動畫資料夾裡的 MKV");
+                return BadRequest("只能修正動畫或電影資料夾裡的 MKV");
             }
             string by = (User.Identity as System.Security.Claims.ClaimsIdentity)?.Label;
             string error;
@@ -967,6 +967,12 @@ namespace WhatSearch.WebAPIs
             logger.Info("MKV 修正：{0} 把 {1} 的 {2} 個檔案排進轉檔{3}", User.Identity.Name, new DirectoryInfo(folderPath).Name, queued.Count,
                 choice == null ? string.Empty : "（預設音軌 " + choice.Lang + (choice.KeepOthers ? "" : "，其他音軌不保留") + "）");
             return new { queued = queued.Count };
+        }
+
+        /// <summary>可以用「修正」轉檔的資料夾：動畫（可評分）或電影</summary>
+        bool CanFixVideo(string folderPath)
+        {
+            return ratingService.IsRateable(folderPath) || ratingService.IsMovieFolder(folderPath);
         }
 
         public class ConvertFixInputModel
@@ -993,9 +999,9 @@ namespace WhatSearch.WebAPIs
             {
                 return NotFound("找不到這個資料夾");
             }
-            if (ratingService.IsRateable(folderPath) == false)
+            if (CanFixVideo(folderPath) == false)
             {
-                return BadRequest("只能修正動畫資料夾裡的 MKV");
+                return BadRequest("只能修正動畫或電影資料夾裡的 MKV");
             }
             FolderAudioInfo info = videoConvertService.GetFolderAudio(folderPath);
             return new
