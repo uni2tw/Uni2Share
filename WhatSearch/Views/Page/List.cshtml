@@ -2655,12 +2655,12 @@
                 vm_openItemRating: function (item) {
                     this.vm_openRatingPicker(item, item.id, item.title_plain);
                 },
-                // 進入動畫資料夾時，如果裡面有 MKV，向伺服器要第一個 MKV 的編碼資訊（結果依資料夾 id 對應，過期的回應不採用）
+                // 進入動畫或電影資料夾時，如果裡面有 MKV，向伺服器要第一個 MKV 的編碼資訊（結果依資料夾 id 對應，過期的回應不採用）
                 vm_loadMediaInfo: function (res, items) {
                     this.mediaInfo = null;
                     this.fixMsg = '';
                     this.fixError = '';
-                    if (!res.current || res.current.kind !== 'anime' || !res.id || !items.some(t => t.type === 'video' && /\.mkv$/i.test(t.title))) {
+                    if (!res.current || (res.current.kind !== 'anime' && res.current.kind !== 'movie') || !res.id || !items.some(t => t.type === 'video' && /\.mkv$/i.test(t.title))) {
                         return;
                     }
                     let folderId = res.id;
