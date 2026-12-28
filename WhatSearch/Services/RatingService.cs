@@ -728,6 +728,8 @@ namespace WhatSearch.Services
                 if (IsRateable(newPath))
                 {
                     MoveKey(AnimeKey(oldName), AnimeKey(newName));
+                    // 關聯推薦與評分用同一套名稱 key，一起跟著走
+                    Ioc.Get<IRelatedService>().Rename(oldName, newName);
                 }
                 if (IsAlbumShare(newPath))
                 {
