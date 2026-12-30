@@ -3408,7 +3408,8 @@
                 vm_applyFolderSort: function (items, serverSort) {
                     let chosen = this.vm_loadSortPref(this.sortFolderId, items.some(t => t.rateable || t.album_rating > 0), serverSort);
                     let snapshot = {};
-                    if (!chosen && this.sortFolderId) {
+                    // 有置頂項目的資料夾不自動切評分排序，維持預設（置頂才看得到）
+                    if (!chosen && this.sortFolderId && !this.vm_hasPinned(items)) {
                         items.forEach(t => {
                             let v = this.vm_starValue(t);
                             if (v !== null) { snapshot[t.id] = v; }
@@ -3423,7 +3424,7 @@
                     if (!id) {
                         return;
                     }
-                    // 自己從選單選的：置頂不再排在評分前面，之後也不自動切換
+                    // 自己從選單選的：之後不自動切換
                     this.sortAuto = false;
                     if (this.isLoggedIn) {
                         api.setSortPref(id, this.sortMode).catch(err => {
@@ -4939,13 +4940,22 @@
                         (res.data.ids || []).forEach((id, i) => { map[id] = i + 1; });
                         this.pinMap = map;
                         if (res.data.max) { this.pinMax = res.data.max; }
+                        // 置頂清單比資料夾清單晚到時，把剛剛自動切的評分排序改回預設
+                        if (this.sortAuto && this.vm_hasPinned(this.allItems)) {
+                            this.sortAuto = false;
+                            this.sortSnapshot = {};
+                            this.sortMode = 'default';
+                        }
                     }).catch(err => {
                         console.log('error response from api.pins with ', err.response);
                     });
                 },
+                vm_hasPinned: function (items) {
+                    return (items || []).some(t => t.type === 'folder' && !!this.pinMap[t.id]);
+                },
                 vm_pinFirst: function (list) {
-                    // 只有排序是「預設」或自動切換的評分排序時，置頂的才排最前面；自己選了其他排序就完全照那個排序
-                    if ((this.sortMode !== 'default' && !this.sortAuto) || list.length < 2 || list.some(t => t.path) || Object.keys(this.pinMap).length === 0) {
+                    // 只有排序是「預設」時，置頂的才排最前面；其他排序完全照那個排序
+                    if (this.sortMode !== 'default' || list.length < 2 || list.some(t => t.path) || Object.keys(this.pinMap).length === 0) {
                         return list;
                     }
                     let isPinned = t => t.type === 'folder' && !!this.pinMap[t.id];
@@ -4953,8 +4963,8 @@
                     return pinned.length === 0 ? list : pinned.concat(list.filter(t => !isPinned(t)));
                 },
                 vm_canPin: function (item) {
-                    // 置頂有生效時（預設、或自動切換的評分排序）才顯示按鈕；搜尋結果也不顯示
-                    return this.isLoggedIn === true && item.type === 'folder' && !this.favView && !(this.searchIsVisible && this.searchPerformed) && !item.path && (this.sortMode === 'default' || this.sortAuto);
+                    // 置頂有生效時（預設排序）才顯示按鈕；搜尋結果也不顯示
+                    return this.isLoggedIn === true && item.type === 'folder' && !this.favView && !(this.searchIsVisible && this.searchPerformed) && !item.path && this.sortMode === 'default';
                 },
                 // 樂觀更新：先改畫面，伺服器失敗（含超過上限）再還原
                 vm_togglePin: function (id) {
